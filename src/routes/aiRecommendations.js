@@ -1,6 +1,6 @@
 // routes/aiRecommendations.js
 const router = require('express').Router();
-const rateLimit = require('express-rate-limit');
+const { rateLimit } = require('express-rate-limit');
 const AIRecommendationController = require('../controllers/aiRecommendationController');
 const { authenticate } = require('../middleware/auth');
 
