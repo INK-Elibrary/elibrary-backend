@@ -15,10 +15,10 @@ const app = express();
 const httpServer = http.createServer(app);
 
 const ALLOWED_ORIGINS = [
-  "http://localhost:3000",
-  "http://localhost:3001",
-  "https://admin.ink.samnangchan.me",
-  "https://elibrary.ink.samnangchan.me",
+  'http://localhost:3000',
+  'http://localhost:3001',
+  'https://admin.ink.samnangchan.me',
+  'https://elibrary.ink.samnangchan.me',
 ];
 
 // ── Socket.IO (real-time)
