@@ -1,6 +1,6 @@
 # Reading Progress, Bookmarks, and Notes
 
-> Last updated: August 2, 2026
+> Last updated: December 31, 2026
 
 This feature adds authenticated, per-user PDF reading state without changing
 the existing JWT, PDF streaming/download, or Cloudflare R2 flows.
@@ -45,10 +45,16 @@ DELETE /api/books/:bookId/bookmarks/:bookmarkId
 
 GET    /api/books/:bookId/notes
 POST   /api/books/:bookId/notes
+POST   /api/books/:bookId/notes/summary
 PATCH  /api/books/:bookId/notes/:noteId
 DELETE /api/books/:bookId/notes/:noteId
 
 GET    /api/library/reading-progress
+
+GET    /api/user/preferences
+POST   /api/user/preferences
+PATCH  /api/user/preferences
+GET    /api/books/recommendations
 ```
 
 Example progress update:
@@ -83,6 +89,14 @@ Example reading note:
 Supported highlight colors are `yellow`, `green`, `blue`, `pink`, and
 `purple`.
 
+`POST /api/books/:bookId/notes/summary` summarizes a reader's saved notes and
+bookmarks for a book using Google Gemini 2.0 Flash (cached for 5 minutes per
+user/book in `readingSummaryService.js`).
+
+Migration `20260803000001-create-user-preferences.js` additionally adds the
+`user_preferences` table backing `/api/user/preferences` and personalized
+recommendations at `GET /api/books/recommendations`.
+
 ## 3. Frontend integration
 
 The student frontend includes same-origin Next.js route handlers for every
@@ -112,7 +126,8 @@ components/reading/
 - keeps the existing `/api/books/:id/stream` R2 proxy
 - supports page bookmarks, bookmark navigation, and deletion
 - detects PDF text selection and exposes Add Note, Copy, and Highlight actions
-- supports note creation, editing, deletion, colors, and page navigation
+- supports note creation, editing, deletion, colors, AI note summarization (`/api/books/[id]/notes/summary`), and page navigation
+- disables PDF.js font `eval` via `transformGetDocumentParams` (`isEvalSupported: false`) to mitigate CVE-2024-4367 on `pdfjs-dist` v3
 - retains local Redux progress as a resilience fallback
 
 The reader URL accepts:

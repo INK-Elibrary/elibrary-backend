@@ -1,7 +1,7 @@
 # INK E-Library — Current Task Tracker
 
-> **Version:** 2.0
-> **Last code audit:** August 2, 2026
+> **Version:** 2.1
+> **Last code audit:** December 31, 2026
 > **Status basis:** A task is marked implemented only when supporting code is present in the local repositories. Production state was not externally verified.
 
 ## Status legend
@@ -19,10 +19,10 @@
 
 | Status | Task | Evidence |
 |---|---|---|
-| ✅ | Express API and Socket.IO server | `src/index.js`, `src/utils/socket.js` |
-| ⚠️ | Reproducible Express installation | `express` is imported but absent from root `package.json`/lockfile dependencies |
+| ✅ | Express 5 API and Socket.IO server | `src/index.js`, `src/utils/socket.js`, `express@^5.3.0` in `package.json` |
+| ✅ | Clean dependency security audits (backend & admin) | 0 `npm audit` vulnerabilities in `elibrary-backend` and `elibrary-admin` |
 | ✅ | PostgreSQL/Sequelize connection with retry | `src/config/database.js`, `src/index.js` |
-| ✅ | Versioned Sequelize migrations | `src/migrations/` through July 28, 2026 |
+| ✅ | Versioned Sequelize migrations (fresh + existing DBs) | 14 migrations in `src/migrations/` (`20260401000000` baseline through `20260803000001`) |
 | ✅ | Docker development/deployment assets | `Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh` |
 | ✅ | Backup and restore scripts | `scripts/backup-db.sh`, `scripts/restore-db.sh` |
 | ✅ | Health/monitoring scripts | `scripts/health-check.sh`, `scripts/monitor-prod.sh` |
@@ -33,6 +33,7 @@
 | Status | Task | Evidence |
 |---|---|---|
 | ✅ | Register, login, refresh, logout, profile, avatar, password change | `/api/auth/*` |
+| ⚠️ | Default registration role & settings permission alignment | `authController.register` looks up role `'user'` instead of `'student'`; `POST /api/settings` checks unseeded `'manage.users'` |
 | ✅ | Email OTP password reset | check email, send OTP, verify OTP, reset password routes |
 | ✅ | JWT roles and direct/role permissions | users/roles/permissions models, middleware, and routes |
 | ✅ | Google, Facebook, and GitHub OAuth | Passport strategies and callback routes |
@@ -65,8 +66,10 @@
 | ✅ | Account-scoped page bookmark list/create/delete | `/api/books/:bookId/bookmarks` |
 | ✅ | Account-scoped reading note list/create/update/delete | `/api/books/:bookId/notes` |
 | ✅ | Reading/Completed library aggregation | `/api/library/reading-progress` |
+| ✅ | AI reading-notes summary | `POST /api/books/:bookId/notes/summary`, `readingSummaryService.js` |
+| ✅ | Reading preferences & personalized recommendations | `user_preferences`, `/api/user/preferences`, `/api/books/recommendations` |
 | ✅ | Positive page/range/uniqueness checks | Migration and validation middleware |
-| ✅ | PDF reader progress debounce and final flush | Student `PdfReader.tsx` |
+| ✅ | PDF reader progress debounce, final flush & `isEvalSupported: false` | Student `PdfReader.tsx` |
 | ✅ | PDF selection, highlights, notes, and bookmark navigation | Student reading components |
 | ✅ | Citation generation after completion | APA, MLA, Chicago, IEEE; copy/download |
 | ⬜ | Automated reading ownership/E2E tests | No test files found |
@@ -78,7 +81,8 @@
 | ✅ | Review create/read/update/delete and statistics | review routes/controller/model |
 | ✅ | Anonymous/authenticated feedback plus admin workflow | feedback routes/controller/model |
 | ✅ | AI recommendations, trending, similar, personalized, chat | `/api/ai/recommendations/*` |
-| ✅ | Per-book Gemini summary | `/api/books/:id/summary` |
+| ✅ | Per-book Gemini summary & reading-note summary | `/api/books/:id/summary`, `/api/books/:bookId/notes/summary` |
+| ✅ | Admin reports & PDF/Excel exports | `/api/admin/reports/*`, `reportService.js`, `reportExportService.js`, 11 `reports.*` permissions |
 | ✅ | Web Push VAPID key, subscribe, unsubscribe | `/api/push/*` |
 | 🔄 | Notification-type preferences | Subscription lifecycle exists; category preferences do not |
 | ✅ | Socket.IO admin and broadcast events | activity/book/review/feedback emitters |
@@ -94,6 +98,7 @@
 | ✅ | Categories, departments, material types, publishers, authors, editors | Catalog sub-routes and service modules |
 | ✅ | User CRUD, roles, and permissions | `/dashboard/users/*` |
 | ✅ | Download administration | `/dashboard/downloads` |
+| ✅ | Reports & PDF/Excel exports | `/dashboard/reports` |
 | ✅ | Review administration | `/dashboard/reviews` |
 | ✅ | Feedback workflow | `/dashboard/feedback` |
 | ✅ | Profile and settings | `/dashboard/profile`, `/dashboard/settings` |
@@ -113,8 +118,10 @@
 | ✅ | QR/social/copy sharing and share counter | Book detail share UI and proxy |
 | ✅ | Public author directory and detail pages | `/authors`, `/authors/[authorId]` |
 | ✅ | Video and audio catalog pages | `/videos`, `/audios` |
-| ✅ | PDF reader and authenticated download | `/books/[id]/read` |
-| ✅ | Server-backed progress/bookmarks/notes | `readingApi.ts` and Next.js proxy routes |
+| ✅ | PDF reader and authenticated download | `/books/[id]/read` (`isEvalSupported: false` mitigation for PDF.js v3) |
+| ✅ | Server-backed progress/bookmarks/notes & AI note summaries | `readingApi.ts` and Next.js proxy routes |
+| ✅ | Onboarding & personalized reading preferences | `preferenceApi.ts`, `components/onboarding`, `@onboardjs`, `driver.js` |
+| ✅ | English & Khmer UI localization | `next-intl`, `messages/en.json`, `messages/km.json`, `components/i18n` |
 | ✅ | Reading and Completed library tabs | `/library` |
 | 🔄 | Favorites and recent history | Implemented per user in browser `localStorage`, not synced to PostgreSQL |
 | ✅ | Profile, avatar, and password management | `/profile` |
@@ -133,18 +140,20 @@
 | Users/RBAC | `users`, `roles`, `permissions`, `users_roles`, `roles_permissions`, `users_permissions` |
 | Catalog | `books`, `categories`, `publishers`, `departments`, `material_types`, `authors`, `editors` |
 | Catalog relations | `books_authors`, `books_editors`, `publishers_books` |
-| User/book activity | `downloads`, `reviews`, `bookmarks`, `reading_progress`, `reading_notes` |
+| User/book activity | `downloads`, `reviews`, `bookmarks`, `reading_progress`, `reading_notes`, `user_preferences` |
 | System | `activities`, `settings`, `feedbacks`, `push_subscriptions` |
 
-Total: **25 application tables**.
+Total: **26 application tables**.
 
 ### Database follow-up
 
 | Status | Task |
 |---|---|
+| ✅ | Idempotent baseline migration for fresh PostgreSQL databases (`20260401000000-create-base-tables.js`) |
 | ✅ | Foreign keys and performance constraints/indexes in versioned migrations |
 | ✅ | Category, department, and material type required for books |
 | ✅ | Reading progress uniqueness and page/progress checks |
+| ✅ | Reporting permissions/indexes and `user_preferences` migrations |
 | ⬜ | Clean-database migration test in CI |
 | ⬜ | Scheduled restore drill with recorded result |
 
@@ -153,11 +162,11 @@ Total: **25 application tables**.
 | Priority | ID | Task |
 |---|---|---|
 | P0 | SEC-01 | Add auth and book permission middleware to publisher mutations |
-| P0 | DEP-01 | Declare Express in backend dependencies, refresh the lockfile, and verify a clean checkout |
-| P0 | SEC-02 | Replace any usable secret in example environment files with placeholders and rotate it if necessary |
-| P0 | ENV-01 | Complete environment templates for password reset, DB SSL, and Web Push variables |
+| P0 | AUTH-02 | Align `authController.register` default role (`'user'` vs `'student'`) and `POST /api/settings` permission (`manage.users`) |
+| P0 | ENV-01 | Complete `.env.example` for `FORGOT_PASSWORD_SECRET`, `DB_SSL`, `REPORT_FONT_PATH`, and `VAPID_*` variables |
 | P0 | QA-01 | Add backend unit/integration test runner and CI |
 | P0 | QA-02 | Add auth/RBAC/2FA and reading ownership tests |
+| P1 | SEC-03 | Migrate student PDF viewer off `@react-pdf-viewer@3.12.0` / `pdfjs-dist@3.4.120` to a PDF.js v4/v5-compatible viewer |
 | P1 | QA-03 | Add admin and student build/lint/E2E CI jobs |
 | P1 | LIB-01 | Decide and implement cross-device favorites/history persistence |
 | P1 | CAT-01 | Expose backend department/type/year/language/author filters in the student catalog |
@@ -203,10 +212,11 @@ in [PLAN.md](PLAN.md).
 
 | Status | Document |
 |---|---|
-| ✅ | `README.md` reflects current backend/database operations |
-| ✅ | `PRD.md` describes the current three-application system |
-| ✅ | `DIAGRAM.md` includes the current 25-table ERD and reading relationships |
-| ✅ | `PLAN.md` uses current repository status and priorities |
-| ✅ | `BACKLOG.md` distinguishes delivered, partial, and future features |
-| ✅ | `docs/READING_FEATURES.md` documents the current reading implementation |
-| ✅ | `../elibrary-frontend/README.md` lists current pages, proxies, and state ownership |
+| ✅ | [README.md](../README.md) reflects current backend/database operations |
+| ✅ | [docs/PRD.md](PRD.md) describes the current three-application system |
+| ✅ | [docs/DIAGRAM.md](DIAGRAM.md) includes the current 26-table ERD, reports, and reading/preference relationships |
+| ✅ | [docs/PLAN.md](PLAN.md) uses current repository status and priorities |
+| ✅ | [docs/BACKLOG.md](BACKLOG.md) distinguishes delivered, partial, and future features |
+| ✅ | [docs/READING_FEATURES.md](READING_FEATURES.md) documents the current reading & note-summary implementation |
+| ✅ | [docs/REPORTS.md](REPORTS.md) documents the admin reports and PDF/Excel export module |
+| ✅ | [elibrary-frontend/README.md](../../elibrary-frontend/README.md) lists current pages, proxies, i18n, onboarding, and state ownership |

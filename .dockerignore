@@ -37,8 +37,4 @@ docker-compose*.yml
 # ─── Postman / docs ──────────────────────────────────────────────────────────
 *.postman_collection.json
 README.md
-BACKLOG.md
-DIAGRAM.md
-PLAN.md
-PRD.md
-TASKS.md
+docs/

@@ -1,6 +1,8 @@
 # Admin Reports and Analytics
 
-The reports module is mounted at `/api/admin/reports` and uses the existing JWT, RBAC, activity, books, users, downloads, reading, reviews, and feedback data.
+> Last updated: December 31, 2026
+
+The reports module is mounted at `/api/admin/reports` (with the Admin UI at `/dashboard/reports`) and uses the existing JWT, RBAC, activity, books, users, downloads, reading, reviews, and feedback data.
 
 ## Deploy
 
@@ -10,7 +12,7 @@ The reports module is mounted at `/api/admin/reports` and uses the existing JWT,
 4. Assign `reports.view` plus the required report-specific permissions to Librarian roles from the Admin permissions UI.
 5. Deploy the backend, then deploy the Admin application.
 
-The migration automatically grants all reporting permissions to the `admin` role. It intentionally grants nothing to `librarian`; Librarian access remains explicit.
+The migration (`20260802000001-add-reporting-permissions-indexes.js`) automatically grants all 11 reporting permissions to the `admin` role (`seed_permissions.js` also upserts them alongside the core 18 permissions). It intentionally grants nothing to `librarian`; Librarian access remains explicit.
 
 ## Endpoints
 

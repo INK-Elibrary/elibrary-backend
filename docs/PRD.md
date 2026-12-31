@@ -1,7 +1,7 @@
 # INK E-Library — Product Requirements Document
 
-> **Version:** 2.0
-> **Last updated:** August 2, 2026
+> **Version:** 2.1
+> **Last updated:** December 31, 2026
 > **Status:** Current implementation baseline
 > **Scope:** `elibrary-backend`, `elibrary-admin`, and `elibrary-frontend`
 
@@ -54,21 +54,22 @@ and notifications.
 
 | Application | Directory | Stack | Default local port |
 |---|---|---|---|
-| Backend API | `elibrary-backend` | Node.js, Express, Sequelize 6, PostgreSQL, Socket.IO | 5005 |
-| Admin dashboard | `elibrary-admin` | Next.js 16.2, React 19.2, TypeScript, Tailwind CSS 4, Redux Toolkit | 3001 |
-| Student frontend | `elibrary-frontend` | Next.js 16.2, React 19.2, TypeScript, Tailwind CSS 4, Redux Toolkit | 3000 |
+| Backend API | `elibrary-backend` | Node.js, Express 5.3, Sequelize 6, PostgreSQL, Socket.IO, PDFKit, ExcelJS | 5005 |
+| Admin dashboard | `elibrary-admin` | Next.js 16.5, React 19.2, TypeScript 6, Tailwind CSS 4, Redux Toolkit | 3001 |
+| Student frontend | `elibrary-frontend` | Next.js 16.5, React 19.2, TypeScript 5, Tailwind CSS 4, Redux Toolkit, `next-intl` | 3000 |
 
 ### Backend integrations
 
 | Service | Purpose |
 |---|---|
 | Cloudflare R2 | Covers, PDFs, avatars, video, and audio |
-| Google Gemini 2.0 Flash | Recommendations, chat, trend explanations, and book summaries |
+| Google Gemini 2.0 Flash | Recommendations, chat, trend explanations, book summaries, and reading-note summaries |
 | Gmail SMTP/Nodemailer | Password-reset OTP email |
 | Passport | Google, Facebook, and GitHub OAuth |
 | Web Push | Browser push subscriptions and broadcasts |
 | Socket.IO | Admin activity and public book/review/feedback events |
 | Vector search service | Cover indexing and image-based book matching |
+| PDFKit / ExcelJS | Admin report exports with bundled Kantumruy Pro Khmer font |
 
 ## 3. Users and authorization
 
@@ -96,7 +97,7 @@ and notifications.
   audit data according to route middleware.
 - Can use the admin 2FA setup/login/recovery workflow.
 
-### Seeded permission names
+### Seeded permission names (29 total)
 
 ```text
 users.view          users.create          users.update          users.delete
@@ -105,6 +106,9 @@ permissions.view    permissions.create    permissions.update    permissions.dele
 permissions.assign
 books.view          books.create          books.update          books.delete
 books.download
+reports.view        reports.users.view    reports.books.view    reports.logins.view
+reports.downloads.view  reports.reading.view  reports.reviews.view  reports.feedback.view
+reports.activities.view reports.export.pdf    reports.export.excel
 ```
 
 ## 4. Student frontend requirements
@@ -146,7 +150,13 @@ books.download
 - Each account has at most one progress record per book and one bookmark per
   book/page.
 - Notes store selected text, optional note text, page, and one of five colors:
-  yellow, green, blue, pink, or purple.
+  yellow, green, blue, pink, or purple; signed-in readers can also generate an
+  AI summary of their book notes via `POST /api/books/:bookId/notes/summary`.
+- Signed-in students can complete onboarding and store reading preferences
+  (department, reading purposes, preferred categories, preferred languages) for
+  personalized recommendations (`GET /api/books/recommendations`).
+- The student UI supports English (`en`) and Khmer (`km`) localization via
+  `next-intl` (`messages/en.json`, `messages/km.json`).
 - Completed books expose APA, MLA, Chicago, and IEEE citation generation with
   clipboard and text-file output.
 
@@ -158,6 +168,7 @@ books.download
 | Page bookmarks | PostgreSQL through `/api/books/:id/bookmarks` |
 | Reading notes/highlights | PostgreSQL through `/api/books/:id/notes` |
 | Reading/Completed library | PostgreSQL aggregation through `/api/library/reading-progress` |
+| Reading preferences/onboarding | PostgreSQL through `/api/user/preferences` |
 | Favorites | Per-user browser `localStorage` |
 | Recently viewed history | Per-user browser `localStorage` |
 | Reading time and fallback progress | Redux state persisted per user in `localStorage` |
@@ -180,6 +191,7 @@ books.download
 | `/dashboard/users/roles` | Role CRUD and permission assignment |
 | `/dashboard/users/permissions` | Permission CRUD and role assignment |
 | `/dashboard/downloads` | Download records and statistics |
+| `/dashboard/reports` | Configurable analytics reports (13 report types) with PDF and Excel export |
 | `/dashboard/reviews` | Review search, filtering, statistics, and moderation |
 | `/dashboard/feedback` | Feedback statistics, detail, status, resolver, and admin notes |
 | `/dashboard/settings` | System settings UI and 2FA management |
@@ -227,7 +239,7 @@ calls; the refresh token must remain cookie-only.
 
 ## 7. Database model
 
-The current schema contains **25 application tables**.
+The current schema contains **26 application tables** (managed across 14 Sequelize migrations).
 
 ### Users and RBAC
 
@@ -264,6 +276,7 @@ The current schema contains **25 application tables**.
 | `reading_progress` | Current/total page, percentage, last-read/completed timestamps | Unique user/book; valid page and 0–100 range checks |
 | `bookmarks` | Named page bookmark | Unique user/book/page; positive page |
 | `reading_notes` | Selected text, personal note, color, page | Positive page; account ownership |
+| `user_preferences` | Department, reading purposes, preferred categories/languages, onboarding state | Unique `user_id`; FK to `users` and `departments` |
 
 ### System
 
@@ -317,6 +330,7 @@ GET    /api/books/:id
 PUT    /api/books/:id
 DELETE /api/books/:id
 POST   /api/books/scan-search
+GET    /api/books/recommendations
 GET    /api/books/:id/summary
 POST   /api/books/:id/share
 GET    /api/books/:id/cover
@@ -331,8 +345,10 @@ GET|PUT    /api/books/:bookId/reading-progress
 GET|POST   /api/books/:bookId/bookmarks
 DELETE     /api/books/:bookId/bookmarks/:bookmarkId
 GET|POST   /api/books/:bookId/notes
+POST       /api/books/:bookId/notes/summary
 PATCH|DELETE /api/books/:bookId/notes/:noteId
 GET        /api/library/reading-progress
+GET|POST|PATCH /api/user/preferences
 
 GET|POST   /api/books/:bookId/reviews
 ```
@@ -356,6 +372,8 @@ GET|POST   /api/books/:bookId/reviews
 | `/api/feedback` | Optional-auth create, public testimonials, protected admin workflow |
 | `/api/push` | Public VAPID key and authenticated subscribe/unsubscribe |
 | `/api/ai/recommendations` | General, trending, similar, personalized, and chat recommendations |
+| `/api/user/preferences` | Authenticated student onboarding and reading preference CRUD |
+| `/api/admin/reports` | Permission-protected analytics reports (`GET /:type`) and PDF/Excel exports (`POST /:type/export/:format`) |
 
 ## 9. Authentication and state
 
@@ -398,7 +416,7 @@ GET|POST   /api/books/:bookId/reviews
 - Gemini endpoint: `gemini-2.0-flash:generateContent`.
 - Recommendations are grounded in catalog records when possible.
 - The API includes category/title/current-user modes, trending, similar,
-  personalized, chat, and per-book summaries.
+  personalized, chat, per-book summaries, and per-book reading-note summaries.
 - Recommendation calls use an in-memory cache and AI-specific rate limiter.
 - The vector integration synchronizes book covers on create/update/delete and
   supports cover-image search at `/api/books/scan-search`.
@@ -445,8 +463,8 @@ GET|POST   /api/books/:bookId/reviews
 
 - All primary pages must support mobile and desktop layouts.
 - Interactive controls need visible focus, accessible names, and keyboard access.
-- English/Khmer metadata fields are supported; a full translated UI is not yet
-  guaranteed.
+- English and Khmer metadata fields are supported, and the student frontend
+  provides full English/Khmer UI localization via `next-intl`.
 
 ## 12. Environment and deployment
 
@@ -462,7 +480,7 @@ R2_ENDPOINT             R2_ACCESS_KEY
 R2_SECRET_KEY           R2_BUCKET             R2_PUBLIC_URL
 EMAIL_HOST              EMAIL_PORT            EMAIL_SECURE
 EMAIL_USER              EMAIL_PASS
-GOOGLE_AI_API_KEY       VECTOR_SEARCH_SERVICE_URL
+GOOGLE_AI_API_KEY       VECTOR_SEARCH_SERVICE_URL  REPORT_FONT_PATH
 BACKEND_URL             FRONTEND_URL
 GOOGLE_CLIENT_ID        GOOGLE_CLIENT_SECRET
 FACEBOOK_APP_ID         FACEBOOK_APP_SECRET
@@ -506,18 +524,25 @@ migration, endpoint verification, then admin/student deployments.
 ## 13. Known limitations and next requirements
 
 1. No project-owned automated unit, integration, or E2E test files are present.
-2. `express` is imported by the backend but missing from the root dependency
-   manifest/lockfile declaration, so clean installation is not reproducible.
-3. Publisher mutations need the same permission protection as other metadata.
-4. Environment examples need a secret/variable audit.
-5. Student advanced catalog filters expose only part of the backend capability.
-6. Favorites and recent history do not sync across browsers/devices.
-7. Student 2FA UI/proxies were not found, though backend/admin support exists.
-8. Visual cover search has a backend endpoint but no student upload UI.
-9. File-size limits need true per-field enforcement.
-10. The settings update route references `manage.users`, which is not in the
-   current permission seed and must be aligned with the RBAC model.
-11. External production availability and monitoring health require a separate
+2. Publisher mutations (`/api/publishers` `POST`, `PUT`, `DELETE`) still lack
+   auth/permission middleware and need the same protection as other metadata routes.
+3. `authController.register` looks up default role `'user'` instead of `'student'`;
+   align role naming with the seeded roles (`admin`, `librarian`, `student`).
+4. The settings update route (`POST /api/settings`) references `manage.users`,
+   which is not in the current permission seed (`seed_permissions.js`) and must
+   be aligned with the RBAC model.
+5. Environment examples need an audit for missing optional variables
+   (`FORGOT_PASSWORD_SECRET`, `DB_SSL`, `VAPID_*`, `REPORT_FONT_PATH`).
+6. Student advanced catalog filters expose only part of the backend capability.
+7. Favorites and recent history do not sync across browsers/devices.
+8. Student 2FA UI/proxies were not found, though backend/admin support exists.
+9. Visual cover search has a backend endpoint but no student upload UI.
+10. Book upload middleware uses a single 500 MB Multer limit; per-field size
+    enforcement is a required hardening task.
+11. `elibrary-frontend` remains on `@react-pdf-viewer@3.12.0` / `pdfjs-dist@3.4.120`
+    (upstream `GHSA-wgrm-67xf-hhpq`); mitigated at runtime by setting
+    `isEvalSupported: false` in `PdfReader.tsx` until migrating to a PDF.js v4/v5 viewer.
+12. External production availability and monitoring health require a separate
     live-environment verification.
 
 ## 14. Acceptance criteria
@@ -541,7 +566,7 @@ migration, endpoint verification, then admin/student deployments.
 ### Backend/database
 
 - All migrations apply to an empty supported PostgreSQL database.
-- The schema matches the 25-table ERD.
+- The schema matches the 26-table ERD.
 - API errors use the documented response shape.
 - Backups can be inspected and restored before destructive production work.
 - Auth, ownership, migration, and critical UI paths pass automated tests once
@@ -549,10 +574,11 @@ migration, endpoint verification, then admin/student deployments.
 
 ## Related documents
 
-- [README.md](README.md) — backend/database operations
+- [README.md](../README.md) — backend/database operations
 - [DIAGRAM.md](DIAGRAM.md) — architecture and ER diagrams
 - [PLAN.md](PLAN.md) — delivery priorities and release workflow
 - [TASKS.md](TASKS.md) — verified implementation tracker
 - [BACKLOG.md](BACKLOG.md) — product requests
-- [docs/READING_FEATURES.md](docs/READING_FEATURES.md) — reading feature details
-- `../elibrary-frontend/README.md` — student application setup/routes/proxies
+- [READING_FEATURES.md](READING_FEATURES.md) — reading feature details
+- [REPORTS.md](REPORTS.md) — admin reports and PDF/Excel export guide
+- [elibrary-frontend/README.md](../../elibrary-frontend/README.md) — student application setup/routes/proxies

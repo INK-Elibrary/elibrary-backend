@@ -1,7 +1,7 @@
 # INK E-Library — Current Delivery Plan
 
-> **Version:** 2.0
-> **Last updated:** August 2, 2026
+> **Version:** 2.1
+> **Last updated:** December 31, 2026
 > **Source of truth:** Current code in `elibrary-backend`, `elibrary-admin`, and `elibrary-frontend`
 > **Product definition:** [PRD.md](PRD.md)
 > **Architecture:** [DIAGRAM.md](DIAGRAM.md)
@@ -36,12 +36,15 @@ repositories; it does not by itself prove a successful production deployment.
 | Catalog management | Implemented | Books, categories, departments, material types, publishers, authors, editors, media, soft deletion |
 | Student catalog | Implemented | Search, category filter, sorting, pagination, detail pages, authors, related books |
 | Digital media | Implemented | PDF streaming/download, signed video/audio URLs, covers and avatars through R2 |
-| Reading state | Implemented | PostgreSQL progress, completion, page bookmarks, highlights, notes, and My Library aggregation |
+| Reading state | Implemented | PostgreSQL progress, completion, page bookmarks, highlights, notes, AI note summaries, and My Library aggregation |
+| Reading preferences & onboarding | Implemented | `user_preferences` table, `/api/user/preferences`, `/api/books/recommendations`, `@onboardjs` + `driver.js` onboarding |
+| Admin reports & exports | Implemented | `/api/admin/reports/:type` (13 report types), PDF/Excel exports, 11 `reports.*` permissions, `/dashboard/reports` |
+| Multi-language student UI | Implemented | `next-intl` English (`en.json`) and Khmer (`km.json`) localization in `elibrary-frontend` |
 | Local personal state | Implemented | Per-user browser favorites, recent history, and reading-time fallback |
 | Reviews and feedback | Implemented | Public/user/admin review flows and anonymous/authenticated feedback management |
-| AI | Implemented at API level | Gemini recommendations, trending, similar, personalized, chat, and book summaries |
+| AI | Implemented | Gemini recommendations, trending, similar, personalized, chat, book summaries, and reading-note summaries |
 | Realtime and notifications | Implemented | Socket.IO admin/broadcast events and Web Push subscribe/unsubscribe |
-| Database migrations | Implemented | Sequelize migrations through `20260728000001-create-reading-features.js` |
+| Database migrations | Implemented | 14 Sequelize migrations from idempotent baseline `20260401000000-create-base-tables.js` through `20260803000001-create-user-preferences.js` |
 | Automated tests | Not implemented | No project-owned unit/integration/E2E test or spec files are present |
 
 ## 4. Delivered architecture
@@ -50,19 +53,21 @@ repositories; it does not by itself prove a successful production deployment.
 
 - CommonJS Node.js application starting from `src/index.js`.
 - API mounted at `/api`; a root health message is available at `/`.
-- PostgreSQL accessed through Sequelize models and versioned migrations.
-- 25 application tables, including three account-scoped reading tables.
-- JWT authentication with role- and permission-based authorization.
+- PostgreSQL accessed through Sequelize models and 14 versioned migrations.
+- 26 application tables, including account-scoped reading and preference tables.
+- JWT authentication with role- and permission-based authorization (29 seeded permissions).
 - Cloudflare R2 uploads and signed/streamed media access.
-- Google Gemini 2.0 Flash calls for recommendations and summaries.
+- Admin reporting and PDF/Excel exports (`pdfkit` with Kantumruy Pro Khmer font, `exceljs`).
+- Google Gemini 2.0 Flash calls for recommendations, book summaries, and reading-note summaries.
 - Socket.IO events, Web Push, Gmail SMTP, and optional vector-search service.
 - Docker, backup/restore, migration, health, and monitoring scripts.
 
 ### 4.2 Admin dashboard
 
-- Next.js 16 application running on port 3001 in development.
+- Next.js 16.5 application running on port 3001 in development.
 - Dashboard overview, catalog metadata CRUD, book CRUD/read pages, user/RBAC
-  management, downloads, reviews, feedback, settings, profile, and audit logs.
+  management, downloads, reports (PDF/Excel export), reviews, feedback, settings,
+  profile, and audit logs.
 - Same-origin auth/media proxy routes with HTTP-only cookie handling.
 - Admin 2FA login and settings experience.
 - Redux Toolkit services, TanStack tables, forms, charts, Socket.IO notices,
@@ -70,12 +75,13 @@ repositories; it does not by itself prove a successful production deployment.
 
 ### 4.3 Student frontend
 
-- Next.js 16 application running on port 3000 in development.
+- Next.js 16.5 application running on port 3000 in development.
 - Home, book catalog/detail/reader, authors, videos, audios, library, profile,
-  about, contact, and authentication routes.
+  about, contact, and authentication routes, localized in English and Khmer (`next-intl`).
 - Same-origin API proxies protect access/refresh tokens in HTTP-only cookies.
-- Server-backed reading progress, page bookmarks, notes/highlights, Reading and
-  Completed tabs, and citation generation.
+- Server-backed reading progress, page bookmarks, notes/highlights, AI note
+  summaries, Reading and Completed tabs, onboarding/reading preferences, and
+  citation generation.
 - Browser-backed favorites, recent history, reading time, and progress fallback.
 - Reviews, feedback, OAuth, QR/social sharing, SEO routes, Socket.IO, and Web Push.
 
@@ -85,13 +91,13 @@ repositories; it does not by itself prove a successful production deployment.
 
 | ID | Task | Acceptance criteria |
 |---|---|---|
-| P0-00 | Restore Express dependency declaration | A clean checkout installs Express from `package.json`/`package-lock.json` and starts without relying on an extraneous local module |
+| P0-00 | ~~Restore Express dependency declaration~~ | ✅ Done (Dec 2026) — `express@^5.3.0` declared in `package.json` and `package-lock.json` |
 | P0-01 | Protect publisher mutations | `POST`, `PUT`, and `DELETE /api/publishers` require authentication and the same book permissions used by other metadata routes |
-| P0-02 | Sanitize environment examples | Example files contain placeholders only; rotate any example value that has ever been used as a real secret |
-| P0-03 | Complete backend environment template | Document/add `FORGOT_PASSWORD_SECRET`, `DB_SSL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_EMAIL` where required |
+| P0-02 | Align RBAC role & permission mismatches | Align `authController.register` default role (`'user'` → `'student'`) and `POST /api/settings` permission (`manage.users`) with seeded roles/permissions |
+| P0-03 | Complete backend environment template | Document/add `FORGOT_PASSWORD_SECRET`, `DB_SSL`, `REPORT_FONT_PATH`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_EMAIL` in `.env.example` |
 | P0-04 | Add automated auth/RBAC coverage | Register/login/refresh/reset, protected route, role permission, 2FA, and ownership-isolation tests run in CI |
 | P0-05 | Add reading ownership tests | Two users cannot read, edit, or delete each other’s progress, bookmarks, or notes |
-| P0-06 | Validate migration on a clean database | Every migration applies in order and produces the schema documented in `DIAGRAM.md` |
+| P0-06 | ~~Validate migration on a clean database~~ | ✅ Done (Dec 2026) — idempotent baseline migration `20260401000000-create-base-tables.js` verified against empty PostgreSQL (Neon) |
 
 ### P1 — Product consistency
 
@@ -124,7 +130,7 @@ repositories; it does not by itself prove a successful production deployment.
 6. Run lint/build/tests in each affected repository.
 7. Run `npm run db:migrate:status` and apply migrations in a safe environment.
 8. Verify ownership and permission boundaries with at least two user accounts.
-9. Update `PRD.md`, `DIAGRAM.md`, `TASKS.md`, the relevant README, and any
+9. Update `docs/PRD.md`, `docs/DIAGRAM.md`, `docs/TASKS.md`, the relevant README, and any
    feature-specific document.
 10. Deploy backend/migrations before frontend code that depends on new APIs.
 
@@ -160,7 +166,7 @@ A task is complete only when:
 | Risk | Current concern | Mitigation |
 |---|---|---|
 | Missing automated tests | Regressions can reach production unnoticed | Prioritize P0 test harness and CI |
-| Incomplete dependency manifest | A clean install currently omits Express | Declare Express, refresh the lockfile, and verify from a clean checkout |
+| PDF.js v3 upstream advisory | `@react-pdf-viewer@3.12.0` pins `pdfjs-dist@3.4.120` (`GHSA-wgrm-67xf-hhpq`) | Mitigated at runtime via `isEvalSupported: false` in `PdfReader.tsx`; plan migration to PDF.js v4/v5 viewer |
 | Inconsistent route protection | Publisher mutation routes currently differ from other metadata routes | Standardize auth/permission middleware and test every mutation group |
 | Split local/server library state | Favorites/history and reading progress behave differently across devices | Make persistence explicit and add migration/sync rules |
 | Secret handling | Example configuration can be copied into real deployments | Use placeholders, secret managers, rotation, and scanning |
@@ -171,10 +177,11 @@ A task is complete only when:
 
 | File | Purpose |
 |---|---|
-| [README.md](README.md) | Backend setup, scripts, backup, restore, and database operations |
+| [README.md](../README.md) | Backend setup, scripts, backup, restore, and database operations |
 | [PRD.md](PRD.md) | Current product and technical requirements |
 | [DIAGRAM.md](DIAGRAM.md) | Architecture, data, and interaction diagrams |
 | [TASKS.md](TASKS.md) | Verified current implementation and open work |
 | [BACKLOG.md](BACKLOG.md) | Prioritized product requests |
-| [docs/READING_FEATURES.md](docs/READING_FEATURES.md) | Reading progress/bookmark/note implementation and deployment |
-| `../elibrary-frontend/README.md` | Student frontend setup, routes, proxies, and state ownership |
+| [READING_FEATURES.md](READING_FEATURES.md) | Reading progress/bookmark/note/summary implementation and deployment |
+| [REPORTS.md](REPORTS.md) | Admin reports, permissions, and PDF/Excel export guide |
+| [elibrary-frontend/README.md](../../elibrary-frontend/README.md) | Student frontend setup, routes, proxies, and state ownership |

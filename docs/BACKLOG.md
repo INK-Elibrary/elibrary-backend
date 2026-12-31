@@ -1,6 +1,6 @@
 # 📋 Feature Request Backlog — INK E-Library
 
-> **Last updated:** 2026-08-02 (current-code audit)
+> **Last updated:** 2026-12-31 (current-code audit)
 > **Source:** Student feedback (contact form), admin observations, stakeholder meetings
 > **Prioritization:** MoSCoW (Must / Should / Could / Won't) × Impact–Effort matrix
 
@@ -37,16 +37,18 @@
 | F-009 | **Email digest — weekly new books** | Automated weekly email with newly added books matching student's department | 2d | ⚡ Medium | 📋 Planned |
 | F-010 | **Dashboard — feedback analytics** | Feedback statistics, filtering, status updates, resolver details, and admin notes | 2d | ⚡ Medium | ✅ Done |
 | F-020 | **Social login (Google / Facebook / GitHub)** | OAuth2 social providers alongside email/password — Google, Facebook, GitHub | 3d | ⚡ Medium–High | ✅ Done (v1.1) |
+| F-025 | **Admin reports & PDF/Excel exports** | 13 report types with role/permission gating, Khmer Unicode PDF export, and Excel export | 4d | 🔥 High | ✅ Done (Aug 2026) |
+| F-026 | **Student onboarding & reading preferences** | Guided onboarding (`@onboardjs`, `driver.js`), `user_preferences` storage, and preference-based recommendations | 3d | ⚡ Medium–High | ✅ Done (Aug 2026) |
 
 ## 🟡 P2 — Could Have
 
 | # | Feature | Description | Effort | Impact | Status |
 |---|---------|-------------|--------|--------|--------|
 | F-011 | **Study groups / discussion threads** | Per-book discussion board for students to share notes and ask questions | 5d | 💡 Medium | 💭 Idea |
-| F-012 | **Annotation & highlights** | Select PDF text, highlight it, and create/edit/delete color-coded personal notes synced to the account | 5d | 💡 Medium | ✅ Done (July 2026) |
+| F-012 | **Annotation & highlights** | Select PDF text, highlight it, create/edit/delete color-coded personal notes synced to the account, and generate AI note summaries | 5d | 💡 Medium | ✅ Done (July–Aug 2026) |
 | F-013 | **Gamification — reading streaks** | Track daily reading streaks, badges for milestones (10 books, 100 hours, etc.) | 3d | 💡 Low–Med | 💭 Idea |
-| F-014 | **AI chatbot for book Q&A** | Backend chat and per-book summary endpoints exist; a complete student chat experience is still open | 5d | 💡 Medium | 🔄 Partial |
-| F-015 | **Multi-language UI** | Khmer (ភាសាខ្មែរ) toggle for the student frontend interface | 4d | 💡 Medium | 💭 Idea |
+| F-014 | **AI chatbot for book Q&A** | Backend chat, per-book summaries, and reading-note summaries exist; a complete student chat UI is still open | 5d | 💡 Medium | 🔄 Partial |
+| F-015 | **Multi-language UI** | English (`en.json`) and Khmer (`km.json`) UI localization via `next-intl` in the student frontend | 4d | 💡 Medium | ✅ Done |
 | F-016 | **QR code book sharing** | Generate a QR code and social/copy links for a stable book URL | 1d | 💡 Low | ✅ Done |
 | F-017 | **Related books carousel** | Show related books from the same category on the book detail page | 2d | 💡 Low–Med | ✅ Done (category-based) |
 | F-018 | **Reading time estimates** | Display estimated reading time on book cards based on page count | 0.5d | 💡 Low | 💭 Idea |
@@ -96,6 +98,7 @@
 
 | Date | Change |
 |------|--------|
+| 2026-12-31 | Audited backlog against current code. Marked `F-015` (English/Khmer `next-intl` UI) as Done; added `F-025` (Admin reports & PDF/Excel exports) and `F-026` (Student onboarding & reading preferences); updated `F-012`/`F-014` to note AI reading-notes summarization. |
 | 2026-08-02 | Audited the backlog against the current repositories. Marked database-backed reading progress, PDF bookmarks/notes/highlights, citations, QR sharing, related books, and feedback management accurately; clarified browser-only favorites/history and partially implemented notification/search/download/chat work. |
 | 2026-07-28 | Added PostgreSQL-backed reading progress, page bookmarks, reading notes/highlights, My Library Reading/Completed tabs, and citation actions. |
 | 2026-05-13 | OAuth, 2FA, reviews, feedback, and push subscription work entered the implemented baseline. |

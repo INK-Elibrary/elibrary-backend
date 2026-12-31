@@ -1,18 +1,13 @@
 # INK E-Library — Backend Operations and Database Guide
 
-> **Last updated:** August 2, 2026
-> **Runtime:** Node.js/Express, Sequelize, PostgreSQL, Cloudflare R2, Socket.IO, and Google Gemini
+> **Last updated:** December 31, 2026
+> **Runtime:** Node.js/Express 5, Sequelize 6, PostgreSQL, Cloudflare R2, Socket.IO, and Google Gemini
 
-The backend exposes the `/api` REST API for authentication/RBAC, book metadata and media, reviews, feedback, push subscriptions, analytics, AI recommendations, and per-user reading progress, bookmarks, and notes.
+The backend exposes the `/api` REST API for authentication/RBAC, book metadata and media, reviews, feedback, push subscriptions, analytics/reports (PDF/Excel export), AI recommendations, reading preferences, and per-user reading progress, bookmarks, and notes.
 
-The database currently contains 25 application tables. The latest migration is `20260728000001-create-reading-features.js`.
+The database currently contains 26 application tables across 14 migrations (from the idempotent baseline `20260401000000-create-base-tables.js` through `20260803000001-create-user-preferences.js`).
 
 ## Quick start
-
-> **Current clean-install blocker:** the backend imports Express 5, but
-> `package.json` does not currently declare `express`. Existing local
-> `node_modules` can hide this problem. Add Express to the manifest/lockfile
-> before treating a clean `npm install` as reproducible.
 
 ```bash
 cd elibrary-backend
@@ -27,9 +22,26 @@ The API listens on `http://localhost:5005` by default. `GET /` returns a health
 message and `GET /api` returns API name/version information.
 
 Before starting, replace every placeholder in `.env.local`. The code also uses
-`FORGOT_PASSWORD_SECRET`, `DB_SSL`, and the three `VAPID_*` variables even though
-the current example template does not list all of them. The complete code-level
-variable list is maintained in [PRD.md](PRD.md#12-environment-and-deployment).
+`FORGOT_PASSWORD_SECRET`, `DB_SSL`, `REPORT_FONT_PATH`, and the three `VAPID_*`
+variables even though the current example template does not list all of them.
+The complete code-level variable list is maintained in [docs/PRD.md](docs/PRD.md#12-environment-and-deployment).
+
+> **Cloudflare R2 note:** set `R2_ENDPOINT` to your account-level S3 endpoint
+> (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`) **without** appending
+> `/<R2_BUCKET>`, and set `R2_PUBLIC_URL` to your bucket's Custom Domain or
+> `r2.dev` base URL (also without `/<R2_BUCKET>`).
+
+### Documentation
+
+| Document | Purpose |
+|---|---|
+| [docs/PRD.md](docs/PRD.md) | Product & technical requirements |
+| [docs/DIAGRAM.md](docs/DIAGRAM.md) | System architecture, ERD (26 tables), and sequence diagrams |
+| [docs/PLAN.md](docs/PLAN.md) | Delivery plan, priorities, and release workflow |
+| [docs/TASKS.md](docs/TASKS.md) | Verified implementation tracker and open tasks |
+| [docs/BACKLOG.md](docs/BACKLOG.md) | Feature request backlog |
+| [docs/READING_FEATURES.md](docs/READING_FEATURES.md) | Reading progress, bookmarks, notes, AI summaries, and preferences |
+| [docs/REPORTS.md](docs/REPORTS.md) | Admin reports, permissions, and PDF/Excel exports |
 
 ### Useful commands
 
@@ -130,11 +142,10 @@ database was deleted, expired, corrupted, or replaced.
 
 ### Step 1 — Create a new PostgreSQL database
 
-**Option A — New Render PostgreSQL database**
-1. Go to [render.com](https://render.com) → **New** → **PostgreSQL**
-2. Give it a name (e.g. `elibrary-db-v2`)
-3. Wait ~1 minute for provisioning
-4. Click the new DB → copy the **External Database URL**
+**Option A — Neon / Render PostgreSQL database**
+1. Provision a PostgreSQL database in Neon or Render
+2. Copy the connection string (with `?sslmode=require`)
+3. For a brand-new empty database, run `npm run db:migrate` (the baseline migration creates all base tables cleanly) and `npm run db:seed:permissions`
 
 **Option B — Supabase PostgreSQL** *(availability and retention depend on the active plan)*
 1. Go to [supabase.com](https://supabase.com) → New project
@@ -237,7 +248,7 @@ psql "$NEW_DATABASE_URL" -c "SELECT count(*) FROM books;"
 psql "$NEW_DATABASE_URL" -c "SELECT count(*) FROM \"SequelizeMeta\";"
 ```
 
-Expected: 25 application tables when every current migration is applied, non-zero `users`/`books` for a populated backup, and a `SequelizeMeta` row for every migration.
+Expected: 26 application tables (+ `SequelizeMeta`) when all 14 current migrations are applied, non-zero `users`/`books` for a populated backup, and a `SequelizeMeta` row for every migration.
 
 ---
 
@@ -350,6 +361,10 @@ Backups older than 7 days are deleted automatically. To keep 30 days instead:
   ```bash
   gunzip -c backups/<file>.sql.gz | psql --no-owner "$DATABASE_URL"
   ```
+
+### Uploaded files do not appear in Cloudflare R2 (or land under `/<bucket>/...`)
+- Ensure `R2_ENDPOINT` is the account-level URL (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`) with **no** `/<bucket>` suffix.
+- Set `R2_PUBLIC_URL` to your bucket's Custom Domain (e.g. `https://files.samnangchan.me`) without `/<bucket>`, then restart the server.
 
 ### Backup restored but row counts are 0
 - You restored an empty or corrupted file. Run Section 5 checks first, then restore a valid backup.

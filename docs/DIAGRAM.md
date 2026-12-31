@@ -1,7 +1,7 @@
 # INK E-Library — Current Architecture Diagrams
 
-> **Version:** 3.0
-> **Last updated:** August 2, 2026
+> **Version:** 3.1
+> **Last updated:** December 31, 2026
 > **Scope:** Current local code in the backend, admin dashboard, and student frontend
 > **Rendering:** Mermaid-compatible Markdown viewer
 
@@ -27,28 +27,28 @@ flowchart TB
     Student[Student browser]
     Staff[Admin or librarian browser]
 
-    subgraph StudentApp[elibrary-frontend - Next.js 16]
-        StudentPages[Public and account pages]
+    subgraph StudentApp[elibrary-frontend - Next.js 16.5]
+        StudentPages[Public, i18n EN/KM, onboarding, and account pages]
         StudentProxy[Same-origin API proxy routes]
         StudentRedux[Redux Toolkit and RTK Query]
         Reader[PDF reader and reading tools]
     end
 
-    subgraph AdminApp[elibrary-admin - Next.js 16]
-        AdminPages[Dashboard pages]
+    subgraph AdminApp[elibrary-admin - Next.js 16.5]
+        AdminPages[Dashboard and reports pages]
         AdminProxy[Auth and media proxy routes]
         AdminRedux[Redux Toolkit services]
     end
 
-    subgraph Backend[elibrary-backend - Express]
+    subgraph Backend[elibrary-backend - Express 5]
         API[REST API under /api]
         Auth[JWT, RBAC, OAuth, OTP, 2FA]
-        Services[Reading, media, AI, push, realtime]
-        ORM[Sequelize models and migrations]
+        Services[Reading, preferences, reports, media, AI, push, realtime]
+        ORM[Sequelize models and 14 migrations]
         Socket[Socket.IO]
     end
 
-    DB[(PostgreSQL - 25 application tables)]
+    DB[(PostgreSQL - 26 application tables)]
     R2[Cloudflare R2]
     Gemini[Google Gemini 2.0 Flash]
     SMTP[Gmail SMTP]
@@ -128,6 +128,7 @@ users → books (through user-to-book activity tables)
 └── users → reviews → books
 
 users
+├── user_preferences → departments
 ├── feedbacks (submitter and resolver links)
 ├── activities
 └── push_subscriptions
@@ -273,7 +274,7 @@ erDiagram
     }
 
     publishers_books {
-        bigint publisher_id PK, FK
+        int publisher_id PK, FK
         bigint book_id PK, FK
     }
 
@@ -316,6 +317,19 @@ erDiagram
         text selected_text
         text note_text
         string highlight_color
+        datetime created_at
+        datetime updated_at
+    }
+
+    user_preferences {
+        bigint id PK
+        bigint user_id UK, FK
+        int department_id FK
+        jsonb reading_purposes
+        jsonb preferred_category_ids
+        jsonb preferred_languages
+        boolean onboarding_completed
+        datetime completed_at
         datetime created_at
         datetime updated_at
     }
@@ -408,6 +422,8 @@ erDiagram
     books ||--o{ reviews : reviewed
 
     users o|--o{ activities : performs
+    users ||--o| user_preferences : configures
+    departments o|--o{ user_preferences : preferred_by
     users o|--o{ feedbacks : submits
     users o|--o{ feedbacks : resolves
     users o|--o{ push_subscriptions : subscribes
@@ -510,6 +526,7 @@ flowchart LR
     API[/api]
     API --> AUTH[/auth]
     API --> USERS[/users]
+    API --> USERPREF[/user/preferences]
     API --> ROLES[/roles]
     API --> PERMS[/permissions]
     API --> BOOKS[/books]
@@ -518,6 +535,7 @@ flowchart LR
     API --> UPLOADS[/uploads]
     API --> DOWNLOADS[/downloads]
     API --> STATS[/stats]
+    API --> REPORTS[/admin/reports]
     API --> SETTINGS[/settings]
     API --> ACTIVITIES[/activities]
     API --> REVIEWS[/reviews]
@@ -530,10 +548,11 @@ flowchart LR
     AUTH --> AUTH3[Google, Facebook, GitHub OAuth]
 
     BOOKS --> BOOK1[Catalog CRUD and media]
-    BOOKS --> BOOK2[Summary, sharing, scan search]
+    BOOKS --> BOOK2[Summary, recommendations, sharing, scan search]
     BOOKS --> BOOK3[Reviews]
-    BOOKS --> BOOK4[Progress, bookmarks, notes]
+    BOOKS --> BOOK4[Progress, bookmarks, notes, note summary]
     LIB --> LIB1[Aggregated reading progress]
+    REPORTS --> REP1[13 report types and PDF/Excel export]
 
     META --> CAT[/categories]
     META --> AUTHORS[/authors]
@@ -570,9 +589,12 @@ elibrary-frontend/app
 │   └── callback/page.tsx
 └── api
     ├── auth/*
-    ├── books/[id]/{reading-progress,bookmarks,notes,media,reviews,share}
+    ├── books/recommendations
+    ├── books/[id]/{reading-progress,bookmarks,notes,notes/summary,media,reviews,share}
     ├── library/reading-progress
+    ├── user/preferences
     ├── categories
+    ├── departments
     ├── reviews/*
     ├── feedback/*
     ├── push/*
@@ -604,6 +626,7 @@ elibrary-admin/src/app
 │   │   ├── roles/page.tsx
 │   │   └── permissions/page.tsx
 │   ├── downloads/page.tsx
+│   ├── reports/page.tsx
 │   ├── reviews/page.tsx
 │   ├── feedback/page.tsx
 │   ├── settings/page.tsx
@@ -627,7 +650,9 @@ elibrary-admin/src/app
 | Recent history | Redux + per-user local storage | Not applicable | Browser only |
 | Reading progress | RTK Query plus local fallback | Not applicable | `reading_progress` |
 | Page bookmarks | RTK Query | Not applicable | `bookmarks` |
-| Notes/highlights | RTK Query | Not applicable | `reading_notes` |
+| Notes/highlights | RTK Query (+ AI summary) | Not applicable | `reading_notes` |
+| Reading preferences | RTK Query (`preferenceApi`) | Not applicable | `user_preferences` |
+| UI locale | `next-intl` (`en` / `km`) | Not applicable | Browser cookie/preference |
 | Catalog/reviews/feedback | RTK Query | Redux Toolkit services | PostgreSQL |
 | Realtime notices | Socket provider | Notification slice/socket hook | Transient Socket.IO event |
 
@@ -670,9 +695,9 @@ flowchart LR
         I1[Digital catalog and media]
         I2[Auth, OAuth, RBAC, admin 2FA]
         I3[Reviews and feedback]
-        I4[Reading progress, bookmarks, notes, citations]
-        I5[AI APIs, push, Socket.IO]
-        I6[Admin operations and analytics]
+        I4[Reading progress, bookmarks, notes, AI summaries, citations]
+        I5[AI APIs, preferences, onboarding, EN/KM i18n, push, Socket.IO]
+        I6[Admin operations, analytics, reports, PDF/Excel exports]
     end
 
     subgraph Partial
