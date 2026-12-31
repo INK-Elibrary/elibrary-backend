@@ -1,4 +1,4 @@
-# Norton E-Library — Current Task Tracker
+# INK E-Library — Current Task Tracker
 
 > **Version:** 2.0
 > **Last code audit:** August 2, 2026

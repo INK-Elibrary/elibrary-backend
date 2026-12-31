@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "E-Library NU — Full API",
+    "name": "INK E-Library — Full API",
     "description": "Complete Postman collection for all E-Library API endpoints.\n\nBase URL: {{baseUrl}}  (default: http://localhost:5005)\n\nAuthentication:\n- After login, copy the `accessToken` from the response.\n- Set it in the collection variable `accessToken`.\n- All protected routes use Bearer token automatically via the collection auth.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_postman_id": "elibrary-nu-full-api-2026"
@@ -62,7 +62,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\",\n  \"password\": \"Password123!\",\n  \"studentId\": \"NU-2024-001\"\n}"
+              "raw": "{\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\",\n  \"password\": \"Password123!\",\n  \"studentId\": \"INK-2024-001\"\n}"
             },
             "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api","auth","register"] }
           }
@@ -136,7 +136,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"John Updated\",\n  \"studentId\": \"NU-2024-001\"\n}"
+              "raw": "{\n  \"name\": \"John Updated\",\n  \"studentId\": \"INK-2024-001\"\n}"
             },
             "url": { "raw": "{{baseUrl}}/api/auth/profile", "host": ["{{baseUrl}}"], "path": ["api","auth","profile"] }
           }
@@ -1011,7 +1011,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"settings\": [\n    { \"key\": \"site_name\", \"value\": \"E-Library NU\" },\n    { \"key\": \"max_downloads_per_day\", \"value\": \"10\" }\n  ]\n}"
+              "raw": "{\n  \"settings\": [\n    { \"key\": \"site_name\", \"value\": \"INK E-Library\" },\n    { \"key\": \"max_downloads_per_day\", \"value\": \"10\" }\n  ]\n}"
             },
             "url": { "raw": "{{baseUrl}}/api/settings", "host": ["{{baseUrl}}"], "path": ["api","settings"] }
           }

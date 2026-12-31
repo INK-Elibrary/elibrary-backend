@@ -2,7 +2,7 @@
   "info": {
     "name": "E-Library — AI Recommendations",
     "_postman_id": "ai-recommendations-collection",
-    "description": "All AI Recommendation endpoints for Norton University E-Library.\n\nBase URL: http://localhost:5005\n\nFor authenticated routes, set the `{{token}}` variable to your Bearer token.",
+    "description": "All AI Recommendation endpoints for INK E-Library.\n\nBase URL: http://localhost:5005\n\nFor authenticated routes, set the `{{token}}` variable to your Bearer token.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [

@@ -35,8 +35,8 @@ class TwoFactorController {
       }
 
       const secret = speakeasy.generateSecret({
-        name: `E-Library NU (${user.email})`,
-        issuer: 'E-Library NU',
+        name: `INK E-Library (${user.email})`,
+        issuer: 'INK E-Library',
         length: 20,
       });
 

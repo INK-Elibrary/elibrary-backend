@@ -52,7 +52,7 @@ function generatedDate() {
 
 async function createExcel({ type, data, generatedBy }) {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Norton E-Library';
+  workbook.creator = 'INK E-Library';
   workbook.created = new Date();
   const title = REPORT_TITLES[type] || humanize(type);
   const records = data.records.slice(0, MAX_EXPORT_ROWS);
@@ -132,7 +132,7 @@ function createPdf({ type, data, generatedBy }) {
 
     const drawBrand = () => {
       doc.font(latinFont);
-      doc.fillColor('#2563A6').fontSize(11).text('NORTON UNIVERSITY E-LIBRARY', {
+      doc.fillColor('#2563A6').fontSize(11).text('INK E-LIBRARY', {
         align: 'center',
         width: pageWidth,
       });
@@ -193,7 +193,7 @@ function createPdf({ type, data, generatedBy }) {
       const footerY = doc.page.height - doc.page.margins.bottom - 10;
       doc.font(latinFont).fontSize(7).fillColor('#6B7280')
         .text(
-          `Norton E-Library Admin Report  |  Page ${pageIndex + 1} of ${range.count}`,
+          `INK E-Library Admin Report  |  Page ${pageIndex + 1} of ${range.count}`,
           doc.page.margins.left,
           footerY,
           { align: 'center', lineBreak: false, width: pageWidth },
@@ -205,7 +205,7 @@ function createPdf({ type, data, generatedBy }) {
 
 async function exportReport({ type, format, data, generatedBy }) {
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(new Date());
-  const filename = `norton-elibrary-${type}-report-${date}.${format === 'excel' ? 'xlsx' : 'pdf'}`;
+  const filename = `ink-elibrary-${type}-report-${date}.${format === 'excel' ? 'xlsx' : 'pdf'}`;
   if (format === 'excel') {
     return {
       filename,

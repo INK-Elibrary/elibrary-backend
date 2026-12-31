@@ -1,6 +1,6 @@
 #!/bin/sh
 # ══════════════════════════════════════════════════════════════════════════════
-# Norton E-Library — Docker Entrypoint
+# INK E-Library — Docker Entrypoint
 # 1. Wait for PostgreSQL to be ready
 # 2. Run Sequelize migrations
 # 3. Seed default permissions (idempotent)
@@ -9,7 +9,7 @@
 set -e
 
 echo "╔══════════════════════════════════════════════════════╗"
-echo "║   Norton E-Library Backend — Starting...             ║"
+echo "║   INK E-Library Backend — Starting...             ║"
 echo "╚══════════════════════════════════════════════════════╝"
 
 # ── 1. Wait for PostgreSQL ────────────────────────────────────────────────────

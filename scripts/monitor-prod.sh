@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ══════════════════════════════════════════════════════════════════════════════
-# Norton E-Library — Production Monitoring Dashboard
+# INK E-Library — Production Monitoring Dashboard
 #
 # Continuous monitoring with configurable interval.
 # Combines health checks with response-time tracking and uptime stats.
@@ -54,7 +54,7 @@ if $REPORT; then
 
   echo ""
   echo "═══════════════════════════════════════════════════════"
-  echo "  Norton E-Library — 24h Monitoring Report"
+  echo "  INK E-Library — 24h Monitoring Report"
   echo "═══════════════════════════════════════════════════════"
   echo ""
 

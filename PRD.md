@@ -1,4 +1,4 @@
-# Norton E-Library — Product Requirements Document
+# INK E-Library — Product Requirements Document
 
 > **Version:** 2.0
 > **Last updated:** August 2, 2026
@@ -24,7 +24,7 @@
 
 ## 1. Product overview
 
-Norton E-Library is a three-application digital library platform for students,
+INK E-Library is a three-application digital library platform for students,
 librarians, and administrators. It manages digital books and academic media,
 supports secure reading and downloads, tracks account-scoped reading activity,
 and provides catalog administration, analytics, reviews, feedback, AI features,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ══════════════════════════════════════════════════════════════════════════════
-# Norton E-Library — PostgreSQL Restore Script
+# INK E-Library — PostgreSQL Restore Script
 #
 # Restores a compressed .sql.gz backup into the database.
 #

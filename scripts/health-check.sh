@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ══════════════════════════════════════════════════════════════════════════════
-# Norton E-Library — Production Health Check
+# INK E-Library — Production Health Check
 #
 # Checks all production services are alive and responding correctly.
 # Designed to run manually or via cron (e.g. every 5 minutes).
@@ -140,7 +140,7 @@ check_ssl() {
 if ! $JSON_MODE; then
   echo ""
   log "═══════════════════════════════════════════════════════"
-  log "  Norton E-Library — Production Health Check"
+  log "  INK E-Library — Production Health Check"
   log "═══════════════════════════════════════════════════════"
   echo ""
 fi

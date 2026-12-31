@@ -1,5 +1,5 @@
 # ══════════════════════════════════════════════════════════════════════════════
-# Norton E-Library — Backend Dockerfile
+# INK E-Library — Backend Dockerfile
 # Multi-stage build: Node.js 20 Alpine · production deps only · non-root user
 # ══════════════════════════════════════════════════════════════════════════════
 

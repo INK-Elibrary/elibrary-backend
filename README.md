@@ -1,4 +1,4 @@
-# Norton E-Library — Backend Operations and Database Guide
+# INK E-Library — Backend Operations and Database Guide
 
 > **Last updated:** August 2, 2026
 > **Runtime:** Node.js/Express, Sequelize, PostgreSQL, Cloudflare R2, Socket.IO, and Google Gemini

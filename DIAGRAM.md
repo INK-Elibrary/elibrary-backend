@@ -1,4 +1,4 @@
-# Norton E-Library — Current Architecture Diagrams
+# INK E-Library — Current Architecture Diagrams
 
 > **Version:** 3.0
 > **Last updated:** August 2, 2026

@@ -1,5 +1,5 @@
 -- ══════════════════════════════════════════════════════════════════════════════
--- Norton E-Library — Database Performance Check
+-- INK E-Library — Database Performance Check
 --
 -- Run against the production PostgreSQL database to identify:
 --   1. Slow / expensive queries  (pg_stat_statements if available)
@@ -18,7 +18,7 @@
 
 \echo ''
 \echo '═══════════════════════════════════════════════════════'
-\echo '  Norton E-Library — Database Performance Report'
+\echo '  INK E-Library — Database Performance Report'
 \echo '═══════════════════════════════════════════════════════'
 \echo ''
 

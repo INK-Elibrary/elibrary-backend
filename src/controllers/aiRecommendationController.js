@@ -610,7 +610,7 @@ Return ONLY a valid JSON array, no markdown, no extra text:
 
       const categoryList = categories.map((c) => c.name).join(', ');
 
-      const prompt = `You are a helpful, friendly librarian AI assistant for Norton University's E-Library.
+      const prompt = `You are a helpful, friendly librarian AI assistant for Khmer New Generation Institute's E-Library.
 The library has ${totalBooks} books across categories including: ${categoryList}.
 ${currentBook ? `The student is currently viewing: "${currentBook}"` : ''}
 ${currentCategory ? `The student is browsing the "${currentCategory}" category.` : ''}

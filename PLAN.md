@@ -1,4 +1,4 @@
-# Norton E-Library — Current Delivery Plan
+# INK E-Library — Current Delivery Plan
 
 > **Version:** 2.0
 > **Last updated:** August 2, 2026

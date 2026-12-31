@@ -1,6 +1,6 @@
 // scripts/keep-alive.js
 // ══════════════════════════════════════════════════════════════════════════════
-// Norton E-Library — Render Keep-Alive Script
+// INK E-Library — Render Keep-Alive Script
 //
 // Periodically pings the Render backend endpoint with a lightweight query.
 // Touches the database (fetches a single book) to keep both the Web Service

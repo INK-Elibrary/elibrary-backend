@@ -1,5 +1,5 @@
 -- ══════════════════════════════════════════════════════════════════════════════
--- Norton E-Library — Drop Duplicate Indexes
+-- INK E-Library — Drop Duplicate Indexes
 --
 -- Sequelize sync({ alter: true }) creates a new unique constraint index every
 -- time it runs. This script keeps only ONE index per (table, column) combo

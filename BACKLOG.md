@@ -1,4 +1,4 @@
-# 📋 Feature Request Backlog — Norton E-Library
+# 📋 Feature Request Backlog — INK E-Library
 
 > **Last updated:** 2026-08-02 (current-code audit)
 > **Source:** Student feedback (contact form), admin observations, stakeholder meetings

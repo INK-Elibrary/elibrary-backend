@@ -67,7 +67,7 @@ router.get('/', (req, res) => {
   res.json({
     name: 'E-Library API',
     version: '1.0.0',
-    description: 'Backend API for E-Library NU',
+    description: 'Backend API for INK E-Library',
   });
 });
 

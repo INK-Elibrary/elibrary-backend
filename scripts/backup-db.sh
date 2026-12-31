@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ══════════════════════════════════════════════════════════════════════════════
-# Norton E-Library — PostgreSQL Daily Backup Script
+# INK E-Library — PostgreSQL Daily Backup Script
 #
 # Creates a compressed, timestamped backup of the PostgreSQL database.
 # Designed to run once daily via cron or manually.

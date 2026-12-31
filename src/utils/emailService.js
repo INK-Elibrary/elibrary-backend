@@ -27,9 +27,9 @@ async function sendOtpEmail(to, otp, firstName = 'Student') {
   const name = firstName || 'Student';
 
   await createTransporter().sendMail({
-    from: `"E-Library NU" <${process.env.EMAIL_USER}>`,
+    from: `"INK E-Library" <${process.env.EMAIL_USER}>`,
     to,
-    subject: `${otp} — Your E-Library NU password reset code`,
+    subject: `${otp} — Your INK E-Library password reset code`,
     html: `
 <!DOCTYPE html>
 <html lang="en">
@@ -48,7 +48,7 @@ async function sendOtpEmail(to, otp, firstName = 'Student') {
           <tr>
             <td style="background:linear-gradient(135deg,#20659C,#0d3a61);padding:32px 40px;text-align:center;">
               <span style="color:#ffffff;font-size:22px;font-weight:800;letter-spacing:-0.3px;">
-                📚 E-Library <span style="color:#DF900A;">NU</span>
+                📚 E-Library <span style="color:#DF900A;">INK</span>
               </span>
             </td>
           </tr>
@@ -84,7 +84,7 @@ async function sendOtpEmail(to, otp, firstName = 'Student') {
           <tr>
             <td style="background:#F8FAFC;padding:18px 40px;border-top:1px solid #E2E8F0;text-align:center;">
               <p style="margin:0;font-size:12px;color:#9CA3AF;">
-                © ${new Date().getFullYear()} Norton University E-Library · Phnom Penh, Cambodia
+                © ${new Date().getFullYear()} INK E-Library · Phnom Penh, Cambodia
               </p>
             </td>
           </tr>
@@ -96,7 +96,7 @@ async function sendOtpEmail(to, otp, firstName = 'Student') {
 </body>
 </html>
     `,
-    text: `Hi ${name},\n\nYour E-Library NU password reset code is: ${otp}\n\nIt expires in 2 hours. Do not share it.\n\nIf you did not request this, ignore this email.`,
+    text: `Hi ${name},\n\nYour INK E-Library password reset code is: ${otp}\n\nIt expires in 2 hours. Do not share it.\n\nIf you did not request this, ignore this email.`,
   });
 }
 
@@ -110,9 +110,9 @@ async function sendPasswordResetEmail(to, resetLink, firstName = 'Student') {
   const name = firstName || 'Student';
 
   await createTransporter().sendMail({
-    from: `"E-Library NU" <${process.env.EMAIL_USER}>`,
+    from: `"INK E-Library" <${process.env.EMAIL_USER}>`,
     to,
-    subject: 'Reset your E-Library NU password',
+    subject: 'Reset your INK E-Library password',
     html: `
 <!DOCTYPE html>
 <html lang="en">
@@ -135,7 +135,7 @@ async function sendPasswordResetEmail(to, resetLink, firstName = 'Student') {
                   📚
                 </div>
                 <span style="color:#ffffff;font-size:22px;font-weight:800;letter-spacing:-0.3px;">
-                  E-Library<span style="color:#DF900A;">NU</span>
+                  E-Library <span style="color:#DF900A;">INK</span>
                 </span>
               </div>
             </td>
@@ -146,7 +146,7 @@ async function sendPasswordResetEmail(to, resetLink, firstName = 'Student') {
             <td style="padding:40px 40px 32px;">
               <h1 style="margin:0 0 8px;font-size:24px;font-weight:800;color:#1A1A1A;">Reset your password</h1>
               <p style="margin:0 0 24px;font-size:15px;color:#5E5E5E;line-height:1.6;">
-                Hi <strong>${name}</strong>, we received a request to reset the password for your E-Library NU account.
+                Hi <strong>${name}</strong>, we received a request to reset the password for your INK E-Library account.
                 Click the button below to choose a new password.
               </p>
 
@@ -182,7 +182,7 @@ async function sendPasswordResetEmail(to, resetLink, firstName = 'Student') {
           <tr>
             <td style="background:#F8FAFC;padding:20px 40px;border-top:1px solid #E2E8F0;text-align:center;">
               <p style="margin:0;font-size:12px;color:#9CA3AF;">
-                © ${new Date().getFullYear()} Norton University E-Library. All rights reserved.<br/>
+                © ${new Date().getFullYear()} INK E-Library. All rights reserved.<br/>
                 Phnom Penh, Cambodia
               </p>
             </td>
@@ -195,7 +195,7 @@ async function sendPasswordResetEmail(to, resetLink, firstName = 'Student') {
 </body>
 </html>
     `,
-    text: `Hi ${name},\n\nReset your E-Library NU password by visiting:\n${resetLink}\n\nThis link expires in 1 hour.\n\nIf you did not request this, ignore this email.`,
+    text: `Hi ${name},\n\nReset your INK E-Library password by visiting:\n${resetLink}\n\nThis link expires in 1 hour.\n\nIf you did not request this, ignore this email.`,
   });
 }
 
