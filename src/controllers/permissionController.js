@@ -3,7 +3,9 @@ const { Permission, Role } = require("../models");
 const { Op } = require("sequelize");
 const ResponseFormatter = require("../utils/responseFormatter");
 const { NotFoundError, ConflictError } = require("../utils/errors");
-const { logActivity } = require("../utils/activityLogger");
+const { logAudit, AUDIT_ACTIONS } = require("../utils/auditLogger");
+const { buildSafeDiff } = require("../utils/auditSanitizer");
+const { clearUserCache } = require("../middleware/auth");
 
 class PermissionController {
 
@@ -56,14 +58,13 @@ class PermissionController {
 
       const permission = await Permission.create({ name, description });
 
-      await logActivity({
-        userId: req.user.id,
-        action: "created",
-        targetType: "permission",
-        targetId: permission.id,
-        targetName: permission.name,
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.PERMISSION_CREATED,
+        resourceType: "permission",
+        resourceId: permission.id,
+        resourceName: permission.name,
+        status: "SUCCESS",
       });
 
       return ResponseFormatter.success(res, permission, "Permission created successfully", 201);
@@ -85,16 +86,19 @@ class PermissionController {
         if (existing) throw new ConflictError(`Permission name '${name}' is already taken`);
       }
 
+      const beforeSnapshot = { name: permission.name, description: permission.description };
       await permission.update({ name, description });
+      clearUserCache();
+      const diff = buildSafeDiff(beforeSnapshot, { name: permission.name, description: permission.description }, ["name", "description"]);
 
-      await logActivity({
-        userId: req.user.id,
-        action: "updated",
-        targetType: "permission",
-        targetId: permission.id,
-        targetName: permission.name,
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.PERMISSION_UPDATED,
+        resourceType: "permission",
+        resourceId: permission.id,
+        resourceName: permission.name,
+        status: "SUCCESS",
+        metadata: diff,
       });
 
       return ResponseFormatter.success(res, permission, "Permission updated successfully");
@@ -110,15 +114,15 @@ class PermissionController {
       if (!permission) throw new NotFoundError("Permission not found");
 
       await permission.destroy();
+      clearUserCache();
 
-      await logActivity({
-        userId: req.user.id,
-        action: "deleted",
-        targetType: "permission",
-        targetId: permission.id,
-        targetName: permission.name,
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.PERMISSION_DELETED,
+        resourceType: "permission",
+        resourceId: permission.id,
+        resourceName: permission.name,
+        status: "SUCCESS",
       });
 
       return ResponseFormatter.noContent(res, null, "Permission deleted successfully");
@@ -136,6 +140,7 @@ class PermissionController {
       });
       if (!permission) throw new NotFoundError("Permission not found");
 
+      const previousRoles = (permission.Roles || []).map((r) => r.name);
       const { roleIds = [] } = req.body;
 
       const roles = roleIds.length
@@ -143,16 +148,17 @@ class PermissionController {
         : [];
 
       await permission.setRoles(roles);
+      clearUserCache();
+      const newRoles = roles.map((r) => r.name);
 
-      await logActivity({
-        userId: req.user.id,
-        action: "updated",
-        targetType: "permission",
-        targetId: permission.id,
-        targetName: permission.name,
-        details: { roleIds },
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.PERMISSION_ROLES_UPDATED,
+        resourceType: "permission",
+        resourceId: permission.id,
+        resourceName: permission.name,
+        status: "SUCCESS",
+        metadata: { previousRoles, newRoles },
       });
 
       // Return permission with updated roles

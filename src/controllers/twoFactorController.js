@@ -8,6 +8,7 @@ const QRCode = require('qrcode');
 const { User } = require('../models');
 const ResponseFormatter = require('../utils/responseFormatter');
 const { ValidationError, AuthenticationError } = require('../utils/errors');
+const { logAudit, AUDIT_ACTIONS, resolveActorRole } = require('../utils/auditLogger');
 
 // ── Recovery-code helpers 
 function generateRecoveryCodes(count = 8) {
@@ -46,6 +47,16 @@ class TwoFactorController {
       // Generate QR code as data URL
       const qrDataUrl = await QRCode.toDataURL(secret.otpauth_url);
 
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.AUTH_2FA_SETUP_INITIATED,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+        metadata: { changedFields: ['twoFactorSecret'] },
+      });
+
       return ResponseFormatter.success(res, {
         qrCode: qrDataUrl,
         secret: secret.base32,   // user can manually enter this in their app
@@ -73,7 +84,18 @@ class TwoFactorController {
         window: 2,    // allow 2 time steps (±30 seconds)
       });
 
-      if (!isValid) throw new AuthenticationError('Invalid OTP code. Please try again.');
+      if (!isValid) {
+        logAudit({
+          req,
+          action: AUDIT_ACTIONS.AUTH_2FA_ENABLE_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'FAILURE',
+          errorReason: 'Invalid OTP code',
+        });
+        throw new AuthenticationError('Invalid OTP code. Please try again.');
+      }
 
       // Generate recovery codes, store hashed versions
       const recoveryCodes = generateRecoveryCodes(8);
@@ -82,6 +104,16 @@ class TwoFactorController {
       await user.update({
         twoFactorEnabled: true,
         recoveryCodes: JSON.stringify(hashedCodes),
+      });
+
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.AUTH_2FA_ENABLED,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+        metadata: { changedFields: ['twoFactorEnabled', 'recoveryCodes'] },
       });
 
       return ResponseFormatter.success(res, {
@@ -106,6 +138,15 @@ class TwoFactorController {
       try {
         decoded = jwt.verify(tempToken, process.env.ACCESS_TOKEN_SECRET);
       } catch {
+        logAudit({
+          req,
+          actorId: null,
+          action: AUDIT_ACTIONS.AUTH_LOGIN_2FA_FAILED,
+          resourceType: 'user',
+          status: 'FAILURE',
+          errorReason: 'Invalid or expired temporary token',
+          metadata: { loginMethod: recoveryCode ? '2fa_recovery_code' : '2fa_totp' },
+        });
         throw new AuthenticationError('Invalid or expired temporary token');
       }
 
@@ -119,13 +160,28 @@ class TwoFactorController {
       if (!user) throw new AuthenticationError('User not found');
 
       let verified = false;
+      const loginMethod = recoveryCode ? '2fa_recovery_code' : '2fa_totp';
 
       if (recoveryCode) {
         // ── Recovery code path ──
         const stored = user.recoveryCodes ? JSON.parse(user.recoveryCodes) : [];
         const incoming = hashCode(recoveryCode);
         const idx = stored.indexOf(incoming);
-        if (idx === -1) throw new AuthenticationError('Invalid recovery code');
+        if (idx === -1) {
+          logAudit({
+            req,
+            actorId: user.id,
+            actorRole: resolveActorRole(user),
+            action: AUDIT_ACTIONS.AUTH_LOGIN_2FA_FAILED,
+            resourceType: 'user',
+            resourceId: user.id,
+            resourceName: user.username,
+            status: 'FAILURE',
+            errorReason: 'Invalid recovery code',
+            metadata: { loginMethod, failureReason: 'Invalid recovery code' },
+          });
+          throw new AuthenticationError('Invalid recovery code');
+        }
         // Remove used code
         stored.splice(idx, 1);
         await user.update({ recoveryCodes: JSON.stringify(stored) });
@@ -140,12 +196,38 @@ class TwoFactorController {
         });
       }
 
-      if (!verified) throw new AuthenticationError('Invalid or expired OTP code. Please check the code in your authenticator app and try again.');
+      if (!verified) {
+        logAudit({
+          req,
+          actorId: user.id,
+          actorRole: resolveActorRole(user),
+          action: AUDIT_ACTIONS.AUTH_LOGIN_2FA_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'FAILURE',
+          errorReason: 'Invalid or expired OTP code',
+          metadata: { loginMethod, failureReason: 'Invalid or expired OTP code' },
+        });
+        throw new AuthenticationError('Invalid or expired OTP code. Please check the code in your authenticator app and try again.');
+      }
 
       // Issue the real access + refresh tokens
       const AuthController = require('./authController');
       const accessToken = AuthController.generateAccessToken(user);
       const refreshToken = AuthController.generateRefreshToken(user);
+
+      logAudit({
+        req,
+        actorId: user.id,
+        actorRole: resolveActorRole(user),
+        action: AUDIT_ACTIONS.AUTH_LOGIN_2FA_SUCCESS,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+        metadata: { loginMethod },
+      });
 
       return ResponseFormatter.success(res, {
         user: {
@@ -188,6 +270,15 @@ class TwoFactorController {
       }
 
       if (!authorized) {
+        logAudit({
+          req,
+          action: AUDIT_ACTIONS.AUTH_2FA_DISABLE_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'FAILURE',
+          errorReason: 'Invalid OTP or password confirmation',
+        });
         throw new AuthenticationError('Provide a valid OTP code or your password to disable 2FA');
       }
 
@@ -196,6 +287,18 @@ class TwoFactorController {
         twoFactorSecret: null,
         faceDescriptor: null,
         recoveryCodes: null,
+      });
+
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.AUTH_2FA_DISABLED,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+        metadata: {
+          changedFields: ['twoFactorEnabled', 'twoFactorSecret', 'faceDescriptor', 'recoveryCodes'],
+        },
       });
 
       return ResponseFormatter.success(res, { twoFactorEnabled: false },
@@ -232,11 +335,32 @@ class TwoFactorController {
       if (!user.twoFactorEnabled) throw new ValidationError('2FA is not enabled');
 
       const valid = await user.validatePassword(password);
-      if (!valid) throw new AuthenticationError('Incorrect password');
+      if (!valid) {
+        logAudit({
+          req,
+          action: AUDIT_ACTIONS.AUTH_2FA_RECOVERY_REGENERATED,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'FAILURE',
+          errorReason: 'Incorrect password',
+        });
+        throw new AuthenticationError('Incorrect password');
+      }
 
       const recoveryCodes = generateRecoveryCodes(8);
       const hashedCodes = recoveryCodes.map(hashCode);
       await user.update({ recoveryCodes: JSON.stringify(hashedCodes) });
+
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.AUTH_2FA_RECOVERY_REGENERATED,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+        metadata: { changedFields: ['recoveryCodes'] },
+      });
 
       return ResponseFormatter.success(res, { recoveryCodes },
         'Recovery codes regenerated. Save them in a safe place.');
@@ -259,6 +383,16 @@ class TwoFactorController {
       if (!user) throw new AuthenticationError('User not found');
 
       await user.update({ faceDescriptor: JSON.stringify(descriptor) });
+
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.AUTH_2FA_FACE_ENROLLED,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+        metadata: { changedFields: ['faceDescriptor'] },
+      });
 
       return ResponseFormatter.success(res, { hasFaceEnrolled: true },
         'Face enrolled successfully.');
@@ -303,8 +437,28 @@ class TwoFactorController {
       const match = distance < THRESHOLD;
 
       if (!match) {
+        logAudit({
+          req,
+          actorId: user.id,
+          action: AUDIT_ACTIONS.AUTH_2FA_FACE_VERIFY_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'FAILURE',
+          errorReason: 'Face verification threshold not met',
+        });
         throw new AuthenticationError(`Face verification failed (distance: ${distance.toFixed(3)}). Please try again.`);
       }
+
+      logAudit({
+        req,
+        actorId: user.id,
+        action: AUDIT_ACTIONS.AUTH_2FA_FACE_VERIFIED,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+      });
 
       return ResponseFormatter.success(res, {
         match: true,

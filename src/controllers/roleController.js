@@ -2,7 +2,9 @@
 const { Role, Permission } = require("../models");
 const ResponseFormatter = require("../utils/responseFormatter");
 const { NotFoundError, ConflictError } = require("../utils/errors");
-const { logActivity } = require("../utils/activityLogger");
+const { logAudit, AUDIT_ACTIONS } = require("../utils/auditLogger");
+const { buildSafeDiff } = require("../utils/auditSanitizer");
+const { clearUserCache } = require("../middleware/auth");
 
 const isProtectedRole = (role) =>
   role.name.trim().toLowerCase() === "admin";
@@ -46,20 +48,21 @@ class RoleController {
       const role = await Role.create({ name, description });
 
       // Assign permissions if provided
+      let assignedPermissions = [];
       if (permissionIds.length > 0) {
         const permissions = await Permission.findAll({ where: { id: permissionIds } });
         await role.setPermissions(permissions);
+        assignedPermissions = permissions.map((p) => p.name);
       }
 
-      await logActivity({
-        userId: req.user.id,
-        action: "created",
-        targetType: "role",
-        targetId: role.id,
-        targetName: role.name,
-        details: { permissionIds },
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.ROLE_CREATED,
+        resourceType: "role",
+        resourceId: role.id,
+        resourceName: role.name,
+        status: "SUCCESS",
+        metadata: { permissionIds, assignedPermissions },
       });
 
       // Return role with its permissions
@@ -94,16 +97,19 @@ class RoleController {
         if (existing) throw new ConflictError(`Role name '${name}' is already taken`);
       }
 
+      const beforeSnapshot = { name: role.name, description: role.description };
       await role.update({ name, description });
+      clearUserCache();
+      const diff = buildSafeDiff(beforeSnapshot, { name: role.name, description: role.description }, ["name", "description"]);
 
-      await logActivity({
-        userId: req.user.id,
-        action: "updated",
-        targetType: "role",
-        targetId: role.id,
-        targetName: role.name,
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.ROLE_UPDATED,
+        resourceType: "role",
+        resourceId: role.id,
+        resourceName: role.name,
+        status: "SUCCESS",
+        metadata: diff,
       });
 
       return ResponseFormatter.success(res, role, "Role updated successfully");
@@ -122,15 +128,15 @@ class RoleController {
       }
 
       await role.destroy();
+      clearUserCache();
 
-      await logActivity({
-        userId: req.user.id,
-        action: "deleted",
-        targetType: "role",
-        targetId: role.id,
-        targetName: role.name,
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.ROLE_DELETED,
+        resourceType: "role",
+        resourceId: role.id,
+        resourceName: role.name,
+        status: "SUCCESS",
       });
 
       return ResponseFormatter.success(res, null, "Role deleted successfully");
@@ -148,6 +154,7 @@ class RoleController {
       });
       if (!role) throw new NotFoundError("Role not found");
 
+      const previousPermissions = (role.Permissions || []).map((p) => p.name);
       const { permissionIds = [] } = req.body;
 
       const permissions = permissionIds.length
@@ -155,16 +162,17 @@ class RoleController {
         : [];
 
       await role.setPermissions(permissions);
+      clearUserCache();
+      const newPermissions = permissions.map((p) => p.name);
 
-      await logActivity({
-        userId: req.user.id,
-        action: "updated",
-        targetType: "role",
-        targetId: role.id,
-        targetName: role.name,
-        details: { permissionIds },
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.ROLE_PERMISSIONS_UPDATED,
+        resourceType: "role",
+        resourceId: role.id,
+        resourceName: role.name,
+        status: "SUCCESS",
+        metadata: { previousPermissions, newPermissions },
       });
 
       // Return role with updated permissions

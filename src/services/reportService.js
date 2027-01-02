@@ -257,8 +257,8 @@ async function usersReport(filters) {
       COALESCE((SELECT STRING_AGG(DISTINCT r.name, ', ' ORDER BY r.name) FROM users_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), 'user') AS role,
       CASE WHEN u.is_active THEN 'Active' ELSE 'Inactive' END AS status,
       u.created_at AS "registeredAt",
-      (SELECT MAX(a.created_at) FROM activities a WHERE a.user_id = u.id AND a.action IN ('login', 'login_success')) AS "lastLogin",
-      (SELECT COUNT(*) FROM activities a WHERE a.user_id = u.id AND a.action IN ('login', 'login_success'))::integer AS "loginCount",
+      (SELECT MAX(a.created_at) FROM activities a WHERE a.user_id = u.id AND a.action IN ('login', 'login_success', 'AUTH_LOGIN_SUCCESS', 'AUTH_LOGIN_2FA_SUCCESS', 'AUTH_OAUTH_LOGIN_SUCCESS')) AS "lastLogin",
+      (SELECT COUNT(*) FROM activities a WHERE a.user_id = u.id AND a.action IN ('login', 'login_success', 'AUTH_LOGIN_SUCCESS', 'AUTH_LOGIN_2FA_SUCCESS', 'AUTH_OAUTH_LOGIN_SUCCESS'))::integer AS "loginCount",
       0::integer AS "booksViewed",
       (SELECT COUNT(*) FROM downloads d WHERE d.user_id = u.id)::integer AS downloads,
       (SELECT COUNT(*) FROM reading_progress rp WHERE rp.user_id = u.id)::integer AS "readingSessions",
@@ -280,17 +280,26 @@ async function usersReport(filters) {
 
 async function loginsReport(filters) {
   const replacements = replacementsFor(filters);
-  const conditions = [`a.action IN ('login', 'login_success', 'login_failed', 'login_2fa_pending')`, 'a.created_at >= :startUtc', 'a.created_at < :endUtc'];
+  const conditions = [
+    `a.action IN ('login', 'login_success', 'login_failed', 'login_2fa_pending', 'AUTH_LOGIN_SUCCESS', 'AUTH_LOGIN_FAILED', 'AUTH_LOGIN_2FA_PENDING', 'AUTH_LOGIN_2FA_SUCCESS', 'AUTH_LOGIN_2FA_FAILED', 'AUTH_OAUTH_LOGIN_SUCCESS', 'AUTH_OAUTH_LOGIN_FAILED', 'AUTH_ACCOUNT_LOCKED')`,
+    'a.created_at >= :startUtc',
+    'a.created_at < :endUtc',
+  ];
   if (filters.search) conditions.push(`(u.username ILIKE :search OR u.email ILIKE :search OR CONCAT_WS(' ', u.first_name, u.last_name) ILIKE :search)`);
-  if (filters.status === 'success') conditions.push(`a.action IN ('login', 'login_success')`);
-  if (filters.status === 'failed') conditions.push(`a.action = 'login_failed'`);
+  if (filters.status === 'success') conditions.push(`(a.action IN ('login', 'login_success', 'AUTH_LOGIN_SUCCESS', 'AUTH_LOGIN_2FA_SUCCESS', 'AUTH_OAUTH_LOGIN_SUCCESS') AND COALESCE(a.status, 'SUCCESS') = 'SUCCESS')`);
+  if (filters.status === 'failed') conditions.push(`(a.action IN ('login_failed', 'AUTH_LOGIN_FAILED', 'AUTH_LOGIN_2FA_FAILED', 'AUTH_OAUTH_LOGIN_FAILED', 'AUTH_ACCOUNT_LOCKED') OR a.status = 'FAILURE')`);
   const base = `SELECT a.id::text AS id, u.id::text AS "userId",
-      COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), u.username, 'Unknown user') AS "user",
+      COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), u.username, a.target_name, 'Unknown user') AS "user",
       COALESCE(a.metadata->>'loginMethod', 'password') AS "loginMethod",
       a.metadata->>'deviceType' AS "deviceType",
       a.metadata->>'browser' AS browser, a.metadata->>'operatingSystem' AS "operatingSystem",
-      CASE WHEN a.action = 'login_failed' THEN 'Failed' WHEN a.action = 'login_2fa_pending' THEN 'Pending 2FA' ELSE 'Successful' END AS status,
-      a.metadata->>'failureReason' AS "failureReason", a.created_at AS "loggedInAt"
+      CASE
+        WHEN a.action IN ('login_failed', 'AUTH_LOGIN_FAILED', 'AUTH_LOGIN_2FA_FAILED', 'AUTH_OAUTH_LOGIN_FAILED', 'AUTH_ACCOUNT_LOCKED') OR a.status = 'FAILURE' THEN 'Failed'
+        WHEN a.action IN ('login_2fa_pending', 'AUTH_LOGIN_2FA_PENDING') THEN 'Pending 2FA'
+        ELSE 'Successful'
+      END AS status,
+      COALESCE(a.error_reason, a.metadata->>'failureReason') AS "failureReason",
+      a.created_at AS "loggedInAt"
     FROM activities a LEFT JOIN users u ON u.id = a.user_id WHERE ${conditions.join(' AND ')}`;
   const result = await runPaged(base, replacements, filters, { loggedInAt: '"loggedInAt"', user: '"user"', status: 'status' }, 'loggedInAt');
   const summary = await summaryFromBase(base, replacements,
@@ -508,21 +517,22 @@ async function groupedCatalogReport(filters, type) {
 
 async function activitiesReport(filters) {
   const replacements = replacementsFor(filters);
-  const conditions = ['a.created_at >= :startUtc', 'a.created_at < :endUtc'];
+  const conditions = [`a.action <> 'view'`, 'a.created_at >= :startUtc', 'a.created_at < :endUtc'];
   if (filters.search) conditions.push(`(a.action ILIKE :search OR a.target_name ILIKE :search OR u.username ILIKE :search OR u.email ILIKE :search OR CONCAT_WS(' ', u.first_name, u.last_name) ILIKE :search)`);
   if (filters.action && filters.action !== 'all') { conditions.push('a.action = :action'); replacements.action = filters.action; }
   if (filters.targetType && filters.targetType !== 'all') { conditions.push('a.target_type = :targetType'); replacements.targetType = filters.targetType; }
   if (filters.userId) { conditions.push('a.user_id = :userId'); replacements.userId = filters.userId; }
   const base = `SELECT a.id::text AS id, u.id::text AS "userId",
       COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), u.username, 'System') AS "actor",
-      COALESCE((SELECT STRING_AGG(r.name, ', ') FROM users_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), 'system') AS role,
+      COALESCE(a.actor_role, (SELECT STRING_AGG(r.name, ', ') FROM users_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), 'system') AS role,
       a.action, a.target_type AS "targetType", a.target_id::text AS "targetId", a.target_name AS "targetName",
+      COALESCE(a.status, 'SUCCESS') AS status, a.error_reason AS "errorReason", a.request_id AS "requestId",
       a.metadata::jsonb - 'ipAddress' - 'ip' AS metadata, a.created_at AS "createdAt"
     FROM activities a LEFT JOIN users u ON u.id = a.user_id WHERE ${conditions.join(' AND ')}`;
   const result = await runPaged(base, replacements, filters, { createdAt: '"createdAt"', actor: 'actor', action: 'action', targetType: '"targetType"' }, 'createdAt');
   const summary = await summaryFromBase(base, replacements,
     `COUNT(*)::integer AS "totalActivities", COUNT(DISTINCT "userId")::integer AS "uniqueActors",
-     COUNT(DISTINCT action)::integer AS "actionTypes", COUNT(*) FILTER (WHERE action ILIKE '%deleted%')::integer AS "deleteActions"`);
+     COUNT(DISTINCT action)::integer AS "actionTypes", COUNT(*) FILTER (WHERE action ILIKE '%delete%')::integer AS "deleteActions"`);
   return response(filters, result, summary);
 }
 

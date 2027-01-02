@@ -14,6 +14,7 @@ const r2 = require('../config/r2');
 const { extractKeyFromUrl } = require('../utils/cloudR2Upload');
 const ResponseFormatter = require('../utils/responseFormatter');
 const { NotFoundError } = require('../utils/errors');
+const { logAudit, AUDIT_ACTIONS } = require('../utils/auditLogger');
 
 const BUCKET = process.env.R2_BUCKET;
 
@@ -437,6 +438,19 @@ class DownloadController {
         offset,
         distinct: true,
         subQuery: false,
+      });
+
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.DOWNLOAD_HISTORY_VIEWED,
+        resourceType: 'download',
+        status: 'SUCCESS',
+        metadata: {
+          page: pageNum,
+          limit: limitNum,
+          total: count,
+          hasSearch: Boolean(normalizedSearch),
+        },
       });
 
       return ResponseFormatter.success(res, {

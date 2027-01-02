@@ -3,15 +3,35 @@
 // ============================================
 
 const ResponseFormatter = require("../utils/responseFormatter");
+const Logger = require("../utils/logger");
+const { sanitizeErrorReason } = require("../utils/auditSanitizer");
 
 const errorHandler = (err, req, res, next) => {
-  console.error("Error:", err);
+  // eslint-disable-line no-unused-vars
+  const requestId = req?.requestId || null;
+  const safeMessage = sanitizeErrorReason(err) || "Internal server error";
+  const status = err?.status || 500;
+
+  // Log sanitized metadata only — never dump req.body or secrets into logs
+  Logger.error("Unhandled request error", {
+    requestId,
+    method: req?.method,
+    path: req?.originalUrl,
+    status,
+    name: err?.name || "Error",
+    code: err?.code || null,
+    error: safeMessage,
+  });
+
+  if (res.headersSent) {
+    return next(err);
+  }
 
   // Sequelize validation error
   if (err.name === "SequelizeValidationError") {
-    const errors = err.errors.map((e) => ({
+    const errors = (err.errors || []).map((e) => ({
       field: e.path,
-      message: e.message,
+      message: sanitizeErrorReason(e.message),
     }));
     return ResponseFormatter.validationError(res, errors);
   }
@@ -71,23 +91,27 @@ const errorHandler = (err, req, res, next) => {
         "UNEXPECTED_FILE"
       );
     }
-    return ResponseFormatter.error(res, err.message, 400, "FILE_UPLOAD_ERROR");
+    return ResponseFormatter.error(res, safeMessage, 400, "FILE_UPLOAD_ERROR");
   }
 
-  // Custom app errors with status property
+  // Custom app errors with explicit HTTP status (never expose stack traces)
   if (err.status) {
     return ResponseFormatter.error(
       res,
       err.message || "An error occurred",
       err.status,
-      err.code || "APPLICATION_ERROR"
+      err.code || "APPLICATION_ERROR",
+      err.details || null
     );
   }
 
-  // Default error
+  // Unexpected 500 errors: hide internal/ORM messages in production
+  const clientMessage =
+    process.env.NODE_ENV === "production" ? "Internal server error" : safeMessage;
+
   return ResponseFormatter.error(
     res,
-    err.message || "Internal server error",
+    clientMessage,
     500,
     err.code || "INTERNAL_ERROR"
   );

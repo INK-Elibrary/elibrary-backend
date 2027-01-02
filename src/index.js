@@ -10,6 +10,8 @@ const compression = require("compression");
 const { sequelize } = require("./config/database");
 const { initSocket } = require("./utils/socket");
 const { passport } = require("./config/passport");
+const { requestContextMiddleware } = require("./middleware/requestContext");
+const errorHandler = require("./middleware/errorHandler");
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -44,6 +46,7 @@ app.use(
 
 app.use(compression()); // gzip/brotli — 30–70% smaller responses
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+app.use(requestContextMiddleware);
 app.use(passport.initialize());
 app.use(express.json({ limit: "2mb" }));
 app.use(express.urlencoded({ extended: true, limit: "2mb" }));
@@ -71,19 +74,8 @@ app.use((req, res) => {
   });
 });
 
-// ── Global error handler
-app.use((err, req, res, next) => {
-  // eslint-disable-line no-unused-vars
-  console.error(err.stack);
-  res.status(err.status || 500).json({
-    success: false,
-    error: {
-      code: err.code || "INTERNAL_SERVER_ERROR",
-      message: err.message || "Internal server error",
-      details: err.details || null,
-    },
-  });
-});
+// ── Global error handler (sanitized, never leaks stack traces)
+app.use(errorHandler);
 
 const PORT = process.env.PORT || 5005;
 

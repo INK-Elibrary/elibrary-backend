@@ -380,9 +380,10 @@ class StatsController {
 
                 if (!roleMap[roleName]) roleMap[roleName] = { create_count: 0, update_count: 0, delete_count: 0 };
                 const cnt = parseInt(row.count) || 0;
-                if (row.action === 'created') roleMap[roleName].create_count += cnt;
-                else if (row.action === 'updated') roleMap[roleName].update_count += cnt;
-                else if (row.action === 'deleted') roleMap[roleName].delete_count += cnt;
+                const actLower = String(row.action || '').toLowerCase();
+                if (actLower === 'created' || actLower.endsWith('_created')) roleMap[roleName].create_count += cnt;
+                else if (actLower === 'updated' || actLower.endsWith('_updated')) roleMap[roleName].update_count += cnt;
+                else if (actLower === 'deleted' || actLower.endsWith('_deleted')) roleMap[roleName].delete_count += cnt;
             }
             const roleActivityStats = Object.entries(roleMap)
                 .filter(([, v]) => v.create_count > 0 || v.update_count > 0 || v.delete_count > 0)

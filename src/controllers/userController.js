@@ -6,7 +6,8 @@ const ResponseFormatter = require("../utils/responseFormatter");
 const Logger = require("../utils/logger");
 const { PAGINATION } = require("../config/constants");
 const { ValidationError, NotFoundError, ConflictError } = require("../utils/errors");
-const { logActivity } = require("../utils/activityLogger");
+const { logAudit, AUDIT_ACTIONS } = require("../utils/auditLogger");
+const { buildSafeDiff } = require("../utils/auditSanitizer");
 const r2 = require('../config/r2');
 const { GetObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
@@ -66,6 +67,20 @@ class UserController {
         order: [["created_at", "DESC"]],
       });
 
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.USER_LIST_VIEWED,
+        resourceType: "user",
+        status: "SUCCESS",
+        metadata: {
+          page,
+          limit,
+          total: count,
+          hasSearch: Boolean(search),
+          isActive: req.query.isActive,
+        },
+      });
+
       return ResponseFormatter.success(res, {
         users,
         pagination: { total: count, page, limit, totalPages: Math.ceil(count / limit) },
@@ -87,6 +102,16 @@ class UserController {
       if (!user) throw new NotFoundError("User not found");
 
       const { roles, permissions } = await user.getRolesAndPermissions();
+
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.USER_PROFILE_VIEWED,
+        resourceType: "user",
+        resourceId: user.id,
+        resourceName: user.username,
+        status: "SUCCESS",
+      });
+
       return ResponseFormatter.success(res, { ...user.toJSON(), roles, permissions });
     } catch (err) {
       next(err);
@@ -185,21 +210,25 @@ class UserController {
         `Admin ${restored ? "restored" : "created"} user: ${normalizedUsername}`
       );
 
-      await logActivity({
-        userId: req.user.id,
-        action: restored ? "restored" : "created",
-        targetType: "user",
-        targetId: user.id,
-        targetName:
-          `${normalizedFirstName || ""} ${normalizedLastName || ""}`.trim() ||
-          normalizedUsername,
-        metadata: { restored },
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
-      });
-
       const created = await User.findByPk(user.id, {
         include: [{ association: "Roles", through: { attributes: [] } }],
+      });
+      const assignedRoles = (created?.Roles || []).map((r) => r.name);
+
+      await logAudit({
+        req,
+        action: restored ? AUDIT_ACTIONS.USER_RESTORED : AUDIT_ACTIONS.USER_CREATED,
+        resourceType: "user",
+        resourceId: user.id,
+        resourceName:
+          `${normalizedFirstName || ""} ${normalizedLastName || ""}`.trim() ||
+          normalizedUsername,
+        status: "SUCCESS",
+        metadata: {
+          restored,
+          assignedRoles,
+          changedFields: ["username", "email", "password", "firstName", "lastName", "studentId", "roles"],
+        },
       });
 
       return ResponseFormatter.success(
@@ -216,8 +245,22 @@ class UserController {
   // ── PATCH /api/users/:id 
   static async update(req, res, next) {
     try {
-      const user = await User.findByPk(req.params.id);
+      const user = await User.findByPk(req.params.id, {
+        include: [{ association: "Roles", through: { attributes: [] } }],
+      });
       if (!user) throw new NotFoundError("User not found");
+
+      const beforeSnapshot = {
+        username: user.username,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        studentId: user.studentId,
+        avatar: user.avatar,
+        isActive: user.isActive,
+      };
+      const previousRoles = (user.Roles || []).map((r) => r.name);
+      const hadAdmin = previousRoles.some((r) => r.toLowerCase() === "admin");
 
       const { avatar, username, firstName, lastName, studentId, email, isActive, roleIds } = req.body;
       const normalizedUsername = username ?? user.username;
@@ -257,20 +300,75 @@ class UserController {
         isActive,
       });
 
+      let newRoles = previousRoles;
       if (roleIds !== undefined) {
         const roles = roleIds.length ? await Role.findAll({ where: { id: roleIds } }) : [];
         await user.setRoles(roles);
+        newRoles = roles.map((r) => r.name);
       }
 
-      await logActivity({
-        userId: req.user.id,
-        action: "updated",
-        targetType: "user",
-        targetId: user.id,
-        targetName: `${user.firstName} ${user.lastName}`.trim() || user.username,
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      const afterSnapshot = {
+        username: user.username,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        studentId: user.studentId,
+        avatar: user.avatar,
+        isActive: user.isActive,
+      };
+      const diff = buildSafeDiff(beforeSnapshot, afterSnapshot, [
+        "username",
+        "email",
+        "firstName",
+        "lastName",
+        "studentId",
+        "avatar",
+        "isActive",
+      ]);
+      const targetName = `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.username;
+
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.USER_UPDATED,
+        resourceType: "user",
+        resourceId: user.id,
+        resourceName: targetName,
+        status: "SUCCESS",
+        metadata: diff,
       });
+
+      if (isActive !== undefined && Boolean(beforeSnapshot.isActive) !== Boolean(user.isActive)) {
+        await logAudit({
+          req,
+          action: AUDIT_ACTIONS.USER_STATUS_CHANGED,
+          resourceType: "user",
+          resourceId: user.id,
+          resourceName: targetName,
+          status: "SUCCESS",
+          metadata: {
+            previousIsActive: Boolean(beforeSnapshot.isActive),
+            newIsActive: Boolean(user.isActive),
+          },
+        });
+      }
+
+      if (roleIds !== undefined) {
+        const hasAdmin = newRoles.some((r) => r.toLowerCase() === "admin");
+        const roleAction = !hadAdmin && hasAdmin
+          ? AUDIT_ACTIONS.USER_ADMIN_PRIVILEGE_GRANTED
+          : hadAdmin && !hasAdmin
+            ? AUDIT_ACTIONS.USER_ADMIN_PRIVILEGE_REVOKED
+            : AUDIT_ACTIONS.USER_ROLE_UPDATED;
+        await logAudit({
+          req,
+          action: roleAction,
+          resourceType: "user",
+          resourceId: user.id,
+          resourceName: targetName,
+          status: "SUCCESS",
+          metadata: { previousRoles, newRoles },
+        });
+      }
 
       const updated = await User.findByPk(user.id, {
         include: [{ association: "Roles", through: { attributes: [] } }],
@@ -294,15 +392,16 @@ class UserController {
       if (!user) throw new NotFoundError("User not found");
 
       await user.update({ isDeleted: true, isActive: false });
+      invalidateUserCache(user.id);
 
-      await logActivity({
-        userId: req.user.id,
-        action: "deleted",
-        targetType: "user",
-        targetId: user.id,
-        targetName: `${user.firstName} ${user.lastName}`.trim() || user.username,
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.USER_DELETED,
+        resourceType: "user",
+        resourceId: user.id,
+        resourceName: `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.username,
+        status: "SUCCESS",
+        metadata: { softDelete: true },
       });
 
       Logger.info(`Soft-deleted user ${user.username} by admin ${req.user.id}`);
@@ -320,24 +419,31 @@ class UserController {
       });
       if (!user) throw new NotFoundError("User not found");
 
+      const previousRoles = (user.Roles || []).map((r) => r.name);
+      const hadAdmin = previousRoles.some((r) => r.toLowerCase() === "admin");
+
       const { roleIds = [] } = req.body;
 
       const roles = roleIds.length ? await Role.findAll({ where: { id: roleIds } }) : [];
       await user.addRoles(roles);
 
-      await logActivity({
-        userId: req.user.id,
-        action: "updated",
-        targetType: "user",
-        targetId: user.id,
-        targetName: `${user.firstName} ${user.lastName}`.trim() || user.username,
-        details: { roleIds },
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
-      });
-
       const updated = await User.findByPk(user.id, {
         include: [{ association: "Roles", through: { attributes: [] } }],
+      });
+      const newRoles = (updated?.Roles || []).map((r) => r.name);
+      const hasAdmin = newRoles.some((r) => r.toLowerCase() === "admin");
+      invalidateUserCache(user.id);
+
+      await logAudit({
+        req,
+        action: !hadAdmin && hasAdmin
+          ? AUDIT_ACTIONS.USER_ADMIN_PRIVILEGE_GRANTED
+          : AUDIT_ACTIONS.USER_ROLE_UPDATED,
+        resourceType: "user",
+        resourceId: user.id,
+        resourceName: `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.username,
+        status: "SUCCESS",
+        metadata: { previousRoles, newRoles, addedRoleIds: roleIds },
       });
 
       return ResponseFormatter.success(res, updated, "Roles assigned to user successfully");
@@ -354,24 +460,27 @@ class UserController {
       });
       if (!user) throw new NotFoundError("User not found");
 
+      const previousPermissions = (user.Permissions || []).map((p) => p.name);
+
       const { permissionIds = [] } = req.body;
 
       const perms = permissionIds.length ? await Permission.findAll({ where: { id: permissionIds } }) : [];
       await user.setPermissions(perms);
 
-      await logActivity({
-        userId: req.user.id,
-        action: "updated",
-        targetType: "user",
-        targetId: user.id,
-        targetName: `${user.firstName} ${user.lastName}`.trim() || user.username,
-        details: { permissionIds },
-        ipAddress: req.ip,
-        userAgent: req.get("user-agent"),
-      });
-
       const updated = await User.findByPk(user.id, {
         include: [{ association: "Permissions", through: { attributes: [] } }],
+      });
+      const newPermissions = (updated?.Permissions || []).map((p) => p.name);
+      invalidateUserCache(user.id);
+
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.USER_PERMISSIONS_UPDATED,
+        resourceType: "user",
+        resourceId: user.id,
+        resourceName: `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.username,
+        status: "SUCCESS",
+        metadata: { previousPermissions, newPermissions },
       });
 
       return ResponseFormatter.success(res, updated, "Permissions assigned to user successfully");
@@ -424,14 +533,14 @@ class UserController {
       const result = await uploadToR2(req.file, 'avatar');
       await user.update({ avatar: result.secure_url });
 
-      await logActivity({
-        userId: req.user.id,
-        action: 'updated',
-        targetType: 'user',
-        targetId: user.id,
-        targetName: `${user.firstName} ${user.lastName}`.trim() || user.username,
-        ipAddress: req.ip,
-        userAgent: req.get('user-agent'),
+      await logAudit({
+        req,
+        action: AUDIT_ACTIONS.USER_UPDATED,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.username,
+        status: 'SUCCESS',
+        metadata: { changedFields: ['avatar'] },
       });
 
       return ResponseFormatter.success(res, { avatar: result.secure_url }, 'Avatar updated successfully');

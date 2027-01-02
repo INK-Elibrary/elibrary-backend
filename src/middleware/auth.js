@@ -83,6 +83,20 @@ const authorize = (...allowedRoles) => {
     const hasRole = normalizedAllowed.some((role) => userRoles.includes(role));
 
     if (!hasRole) {
+      const { logAudit, AUDIT_ACTIONS } = require('../utils/auditLogger');
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.AUTH_ACCESS_DENIED,
+        resourceType: 'authorization',
+        resourceName: req.originalUrl,
+        status: 'FAILURE',
+        errorReason: 'Insufficient role privileges',
+        metadata: {
+          method: req.method,
+          path: req.originalUrl,
+          requiredRoles: normalizedAllowed,
+        },
+      });
       return ResponseFormatter.forbidden(res, 'You do not have permission');
     }
     next();
@@ -106,6 +120,20 @@ const requirePermission = (permissionName) => {
     const allPermissions = new Set([...rolePermNames, ...directPermNames]);
 
     if (!allPermissions.has(permissionName)) {
+      const { logAudit, AUDIT_ACTIONS } = require('../utils/auditLogger');
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.AUTH_ACCESS_DENIED,
+        resourceType: 'authorization',
+        resourceName: req.originalUrl,
+        status: 'FAILURE',
+        errorReason: `Missing required permission: ${permissionName}`,
+        metadata: {
+          method: req.method,
+          path: req.originalUrl,
+          requiredPermission: permissionName,
+        },
+      });
       return ResponseFormatter.forbidden(res, `Permission required: ${permissionName}`);
     }
     next();

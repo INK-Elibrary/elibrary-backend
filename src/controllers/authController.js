@@ -8,7 +8,7 @@ const {
   NotFoundError,
   ConflictError,
 } = require('../utils/errors');
-const { logActivity } = require('../utils/activityLogger');
+const { logAudit, AUDIT_ACTIONS, resolveActorRole } = require('../utils/auditLogger');
 const { uploadToR2, extractKeyFromUrl } = require('../utils/cloudR2Upload');
 const { sendOtpEmail } = require('../utils/emailService');
 const r2 = require('../config/r2');
@@ -51,7 +51,17 @@ class AuthController {
       const existing = await User.findOne({
         where: { [Op.or]: duplicateConditions },
       });
-      if (existing) throw new ValidationError('Username, Email or Student ID already registered');
+      if (existing) {
+        logAudit({
+          req,
+          action: AUDIT_ACTIONS.AUTH_REGISTER_FAILED,
+          resourceType: 'user',
+          resourceName: email?.trim()?.toLowerCase() || username?.trim()?.toLowerCase() || null,
+          status: 'FAILURE',
+          errorReason: 'Username, Email or Student ID already registered',
+        });
+        throw new ValidationError('Username, Email or Student ID already registered');
+      }
 
       const user = await User.create({
         username,
@@ -64,6 +74,17 @@ class AuthController {
 
       const defaultRole = await Role.findOne({ where: { name: 'user' } });
       if (defaultRole) await user.addRole(defaultRole);
+
+      logAudit({
+        req,
+        actorId: user.id,
+        actorRole: defaultRole ? defaultRole.name : 'user',
+        action: AUDIT_ACTIONS.AUTH_REGISTER,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+      });
 
       return ResponseFormatter.success(res, {
         user: { id: user.id, username: user.username, email: user.email, studentId: user.studentId },
@@ -90,12 +111,49 @@ class AuthController {
       });
 
       if (!user) {
+        logAudit({
+          req,
+          actorId: null,
+          actorRole: null,
+          action: AUDIT_ACTIONS.AUTH_LOGIN_FAILED,
+          resourceType: 'user',
+          resourceName: normalizedIdentifier,
+          status: 'FAILURE',
+          errorReason: 'Account not found',
+          metadata: { loginMethod: 'password', identifier: normalizedIdentifier, failureReason: 'Account not found' },
+        });
         throw new AuthenticationError('No account found with that username, email, or student ID');
       }
       if (!(await user.validatePassword(password))) {
+        logAudit({
+          req,
+          actorId: user.id,
+          actorRole: resolveActorRole(user),
+          action: AUDIT_ACTIONS.AUTH_LOGIN_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'FAILURE',
+          errorReason: 'Invalid credentials',
+          metadata: { loginMethod: 'password', failureReason: 'Invalid credentials' },
+        });
         throw new AuthenticationError('The provided credentials are incorrect');
       }
-      if (!user.isActive) throw new AuthenticationError('Your account has been deactivated. Please contact an administrator');
+      if (!user.isActive) {
+        logAudit({
+          req,
+          actorId: user.id,
+          actorRole: resolveActorRole(user),
+          action: AUDIT_ACTIONS.AUTH_ACCOUNT_LOCKED,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'FAILURE',
+          errorReason: 'Account deactivated',
+          metadata: { loginMethod: 'password', failureReason: 'Account deactivated' },
+        });
+        throw new AuthenticationError('Your account has been deactivated. Please contact an administrator');
+      }
 
       // ── 2FA check 
       if (user.twoFactorEnabled) {
@@ -106,7 +164,17 @@ class AuthController {
           { expiresIn: '5m' },
         );
 
-        logActivity({ userId: user.id, action: 'login_2fa_pending', targetId: user.id, targetName: user.username, targetType: 'user' });
+        logAudit({
+          req,
+          actorId: user.id,
+          actorRole: resolveActorRole(user),
+          action: AUDIT_ACTIONS.AUTH_LOGIN_2FA_PENDING,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'SUCCESS',
+          metadata: { loginMethod: 'password', hasFaceEnrolled: !!user.faceDescriptor },
+        });
 
         return ResponseFormatter.success(res, {
           requires2FA: true,
@@ -119,7 +187,17 @@ class AuthController {
       const accessToken = AuthController.generateAccessToken(user);
       const refreshToken = AuthController.generateRefreshToken(user);
 
-      logActivity({ userId: user.id, action: 'login', targetId: user.id, targetName: user.username, targetType: 'user' });
+      logAudit({
+        req,
+        actorId: user.id,
+        actorRole: resolveActorRole(user),
+        action: AUDIT_ACTIONS.AUTH_LOGIN_SUCCESS,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+        metadata: { loginMethod: 'password' },
+      });
 
       const { roles: roleNames, permissions } = await user.getRolesAndPermissions();
 
@@ -145,14 +223,49 @@ class AuthController {
       if (!refreshToken) throw new ValidationError('refreshToken is required');
 
       let decoded;
-      try { decoded = jwt.verify(refreshToken, process.env.REFRESH_TOKEN_SECRET); }
-      catch { throw new AuthenticationError('Invalid or expired refresh token'); }
+      try {
+        decoded = jwt.verify(refreshToken, process.env.REFRESH_TOKEN_SECRET);
+      } catch {
+        logAudit({
+          req,
+          actorId: null,
+          action: AUDIT_ACTIONS.AUTH_TOKEN_REFRESH_FAILED,
+          resourceType: 'auth',
+          status: 'FAILURE',
+          errorReason: 'Invalid or expired refresh token',
+        });
+        throw new AuthenticationError('Invalid or expired refresh token');
+      }
 
       const user = await User.findByPk(decoded.id, {
         include: { association: 'Roles', through: { attributes: [] } },
       });
-      if (!user) throw new AuthenticationError('User not found');
-      if (!user.isActive) throw new AuthenticationError('Account is deactivated');
+      if (!user) {
+        logAudit({
+          req,
+          actorId: decoded.id || null,
+          action: AUDIT_ACTIONS.AUTH_TOKEN_REFRESH_FAILED,
+          resourceType: 'user',
+          resourceId: decoded.id || null,
+          status: 'FAILURE',
+          errorReason: 'User not found',
+        });
+        throw new AuthenticationError('User not found');
+      }
+      if (!user.isActive) {
+        logAudit({
+          req,
+          actorId: user.id,
+          actorRole: resolveActorRole(user),
+          action: AUDIT_ACTIONS.AUTH_TOKEN_REFRESH_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'FAILURE',
+          errorReason: 'Account deactivated',
+        });
+        throw new AuthenticationError('Account is deactivated');
+      }
 
       return ResponseFormatter.success(res, {
         accessToken: AuthController.generateAccessToken(user),
@@ -161,8 +274,17 @@ class AuthController {
   }
 
   // POST /api/auth/logout
-  static async logout(_req, res, next) {
+  static async logout(req, res, next) {
     try {
+      await logAudit({
+        req,
+        actorId: req.user?.id ?? null,
+        resourceType: 'user',
+        resourceId: req.user?.id ?? null,
+        resourceName: req.user?.username ?? null,
+        action: AUDIT_ACTIONS.AUTH_LOGOUT,
+        status: 'SUCCESS',
+      });
       return ResponseFormatter.success(res, null, 'Logged out successfully');
     } catch (err) { next(err); }
   }
@@ -283,10 +405,28 @@ class AuthController {
       const user = await User.findByPk(req.user.id);
       if (!user) throw new NotFoundError('User not found');
       if (!(await user.validatePassword(currentPassword))) {
+        logAudit({
+          req,
+          action: AUDIT_ACTIONS.AUTH_PASSWORD_CHANGE_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          resourceName: user.username,
+          status: 'FAILURE',
+          errorReason: 'Current password is incorrect',
+        });
         throw new ValidationError('Current password is incorrect');
       }
 
       await user.update({ password: newPassword });
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.AUTH_PASSWORD_CHANGED,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.username,
+        status: 'SUCCESS',
+        metadata: { changedFields: ['password'] },
+      });
       return ResponseFormatter.success(res, null, 'Password changed successfully');
     } catch (err) { next(err); }
   }
@@ -324,6 +464,16 @@ class AuthController {
       });
 
       if (!user) {
+        logAudit({
+          req,
+          actorId: null,
+          action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_OTP_REQUESTED,
+          resourceType: 'user',
+          resourceName: email,
+          status: 'FAILURE',
+          errorReason: 'Email not registered',
+          metadata: { email },
+        });
         throw new NotFoundError('This email is not registered.');
       }
 
@@ -338,6 +488,16 @@ class AuthController {
       );
 
       await sendOtpEmail(user.email, otp, user.firstName);
+
+      logAudit({
+        req,
+        actorId: user.id,
+        action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_OTP_REQUESTED,
+        resourceType: 'user',
+        resourceId: user.id,
+        resourceName: user.email,
+        status: 'SUCCESS',
+      });
 
       // Return sessionToken to frontend so it can send it back during OTP verification
       return ResponseFormatter.success(res, { sessionToken }, 'A 6-digit code has been sent to your email');
@@ -354,23 +514,62 @@ class AuthController {
 
       // Decode (unverified) to get user ID
       const decoded = jwt.decode(sessionToken);
-      if (!decoded?.id) throw new AuthenticationError('Invalid session. Please request a new code');
+      if (!decoded?.id) {
+        logAudit({
+          req,
+          actorId: null,
+          action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_OTP_FAILED,
+          resourceType: 'auth',
+          status: 'FAILURE',
+          errorReason: 'Invalid session token',
+        });
+        throw new AuthenticationError('Invalid session. Please request a new code');
+      }
 
       const user = await User.scope(null).findOne({
         where: { id: decoded.id, isDeleted: false },
         attributes: ['id', 'password'],
       });
-      if (!user) throw new NotFoundError('User not found');
+      if (!user) {
+        logAudit({
+          req,
+          actorId: null,
+          action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_OTP_FAILED,
+          resourceType: 'user',
+          resourceId: decoded.id,
+          status: 'FAILURE',
+          errorReason: 'User not found',
+        });
+        throw new NotFoundError('User not found');
+      }
 
       // Verify signature + expiry
       let payload;
       try {
         payload = jwt.verify(sessionToken, process.env.FORGOT_PASSWORD_SECRET + user.password);
       } catch {
+        logAudit({
+          req,
+          actorId: user.id,
+          action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_OTP_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          status: 'FAILURE',
+          errorReason: 'OTP expired or invalid session',
+        });
         throw new AuthenticationError('Code has expired or is invalid. Please request a new one');
       }
 
       if (String(payload.otp) !== String(otp)) {
+        logAudit({
+          req,
+          actorId: user.id,
+          action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_OTP_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          status: 'FAILURE',
+          errorReason: 'Incorrect OTP code',
+        });
         throw new AuthenticationError('Incorrect code. Please try again');
       }
 
@@ -380,6 +579,15 @@ class AuthController {
         process.env.FORGOT_PASSWORD_SECRET + user.password + '_reset',
         { expiresIn: '15m' }
       );
+
+      logAudit({
+        req,
+        actorId: user.id,
+        action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_OTP_VERIFIED,
+        resourceType: 'user',
+        resourceId: user.id,
+        status: 'SUCCESS',
+      });
 
       return ResponseFormatter.success(res, { resetToken }, 'Code verified successfully');
     } catch (err) { next(err); }
@@ -392,21 +600,61 @@ class AuthController {
       const { resetToken, password } = req.body;
 
       const decoded = jwt.decode(resetToken);
-      if (!decoded?.id) throw new AuthenticationError('Invalid reset token');
+      if (!decoded?.id) {
+        logAudit({
+          req,
+          actorId: null,
+          action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_FAILED,
+          resourceType: 'auth',
+          status: 'FAILURE',
+          errorReason: 'Invalid reset token',
+        });
+        throw new AuthenticationError('Invalid reset token');
+      }
 
       const user = await User.scope(null).findOne({
         where: { id: decoded.id, isDeleted: false },
         attributes: ['id', 'password'],
       });
-      if (!user) throw new NotFoundError('User not found');
+      if (!user) {
+        logAudit({
+          req,
+          actorId: null,
+          action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_FAILED,
+          resourceType: 'user',
+          resourceId: decoded.id,
+          status: 'FAILURE',
+          errorReason: 'User not found',
+        });
+        throw new NotFoundError('User not found');
+      }
 
       try {
         jwt.verify(resetToken, process.env.FORGOT_PASSWORD_SECRET + user.password + '_reset');
       } catch {
+        logAudit({
+          req,
+          actorId: user.id,
+          action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_FAILED,
+          resourceType: 'user',
+          resourceId: user.id,
+          status: 'FAILURE',
+          errorReason: 'Reset session expired or invalid',
+        });
         throw new AuthenticationError('Reset session expired. Please start over');
       }
 
       await user.update({ password });
+
+      logAudit({
+        req,
+        actorId: user.id,
+        action: AUDIT_ACTIONS.AUTH_PASSWORD_RESET_COMPLETED,
+        resourceType: 'user',
+        resourceId: user.id,
+        status: 'SUCCESS',
+        metadata: { changedFields: ['password'] },
+      });
 
       return ResponseFormatter.success(res, null, 'Password reset successfully. You can now sign in.');
     } catch (err) { next(err); }

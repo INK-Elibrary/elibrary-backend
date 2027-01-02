@@ -3,7 +3,7 @@ const { Op, literal } = require('sequelize');
 const { sequelize, Book, Author, Editor, Category, Publisher, MaterialType, Department, Download, Review, User } = require('../models');
 const ResponseFormatter = require('../utils/responseFormatter');
 const { ValidationError, NotFoundError, ConflictError } = require('../utils/errors');
-const { logActivity } = require('../utils/activityLogger');
+const { logAudit, AUDIT_ACTIONS } = require('../utils/auditLogger');
 const { uploadToR2 } = require('../utils/cloudR2Upload');
 const { scanBookCover, syncBookCover, deleteBookCover } = require('../utils/vectorSearchService');
 const { EVENTS, emitToAdmin, emitBroadcast } = require('../utils/socket');
@@ -226,12 +226,13 @@ class BookController {
       book.increment('views').catch(() => { });
 
       // Log view activity
-      logActivity({
-        userId: req.user?.id,
+      logAudit({
+        req,
         action: 'view',
-        targetId: book.id,
-        targetName: book.title,
-        targetType: 'book'
+        resourceId: book.id,
+        resourceName: book.title,
+        resourceType: 'book',
+        status: 'SUCCESS',
       }).catch(() => { });
 
       return ResponseFormatter.success(res, book);
@@ -436,12 +437,14 @@ class BookController {
       await syncBookCover(created);
 
       // Log activity
-      logActivity({
-        userId: req.user?.id,
-        action: 'uploaded',
-        targetId: book.id,
-        targetName: book.title,
-        targetType: 'book'
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.BOOK_CREATED,
+        resourceId: book.id,
+        resourceName: book.title,
+        resourceType: 'book',
+        status: 'SUCCESS',
+        metadata: { isbn: book.isbn || null },
       });
 
       // Real-time: broadcast to admin + public (no duplication)
@@ -601,12 +604,15 @@ class BookController {
       const updated = await Book.findOne({ where: { id: book.id }, include: BOOK_INCLUDE });
       await syncBookCover(updated);
       // Log activity
-      logActivity({
-        userId: req.user?.id,
-        action: 'updated',
-        targetId: book.id,
-        targetName: book.title,
-        targetType: 'book'
+      const changedFields = Object.keys(req.body || {}).filter((k) => req.body[k] !== undefined);
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.BOOK_UPDATED,
+        resourceId: book.id,
+        resourceName: book.title,
+        resourceType: 'book',
+        status: 'SUCCESS',
+        metadata: { changedFields },
       });
 
       // Real-time: broadcast to admin + public (no duplication)
@@ -629,12 +635,14 @@ class BookController {
       await book.update({ isDeleted: true, isActive: false });
 
       // Log activity
-      logActivity({
-        userId: req.user?.id,
-        action: 'deleted',
-        targetId: book.id,
-        targetName: book.title,
-        targetType: 'book'
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.BOOK_DELETED,
+        resourceId: book.id,
+        resourceName: book.title,
+        resourceType: 'book',
+        status: 'SUCCESS',
+        metadata: { softDelete: true },
       });
 
       // Real-time: broadcast to admin + public (no duplication)
@@ -659,6 +667,16 @@ class BookController {
         order: [['downloadedAt', 'DESC']],
         limit: Number(limit),
         offset,
+      });
+
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.BOOK_DOWNLOADS_VIEWED,
+        resourceType: 'book',
+        resourceId: book.id,
+        resourceName: book.title,
+        status: 'SUCCESS',
+        metadata: { page: Number(page), limit: Number(limit), total: count },
       });
 
       return ResponseFormatter.success(res, {

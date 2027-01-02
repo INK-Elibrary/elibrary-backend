@@ -4,6 +4,7 @@ const r2 = require('../config/r2');
 const ResponseFormatter = require('../utils/responseFormatter');
 const Helpers = require('../utils/helpers');
 const { uploadToR2, deleteFromR2, extractKeyFromUrl } = require('../utils/cloudR2Upload');
+const { logAudit, AUDIT_ACTIONS } = require('../utils/auditLogger');
 
 const BUCKET = process.env.R2_BUCKET;
 
@@ -73,10 +74,26 @@ class UploadController {
       const result = await uploadToR2(file, folder);
 
       const urlKey = URL_KEY_MAP[fieldName] || 'url';
+      const fileInfo = buildFileInfo(file, result);
+
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.FILE_UPLOADED,
+        resourceType: 'file',
+        resourceId: result.public_id,
+        resourceName: file.originalname,
+        status: 'SUCCESS',
+        metadata: {
+          field: fieldName || 'file',
+          key: result.public_id,
+          size: file.size,
+          mimetype: file.mimetype,
+        },
+      });
 
       return ResponseFormatter.success(res, {
         [urlKey]: result.secure_url,
-        ...buildFileInfo(file, result)
+        ...fileInfo
       }, 'File uploaded successfully', 201);
     } catch (err) { next(err); }
   }
@@ -119,6 +136,24 @@ class UploadController {
       if (uploadedFiles.cover) topLevel.cover_url = uploadedFiles.cover.cover_url;
       if (uploadedFiles.pdf) topLevel.pdf_url = uploadedFiles.pdf.pdf_url;
 
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.FILE_BULK_UPLOADED,
+        resourceType: 'file',
+        resourceName: `${results.length} file(s)`,
+        status: 'SUCCESS',
+        metadata: {
+          count: results.length,
+          files: results.map(({ field, file, result }) => ({
+            field,
+            key: result.public_id,
+            originalName: file.originalname,
+            size: file.size,
+            mimetype: file.mimetype,
+          })),
+        },
+      });
+
       return ResponseFormatter.success(res, { ...topLevel, files: uploadedFiles }, 'Files uploaded successfully', 201);
     } catch (err) { next(err); }
   }
@@ -138,6 +173,15 @@ class UploadController {
       } else {
         return ResponseFormatter.error(res, 'key or file_url is required', 400, 'FILE_IDENTIFIER_REQUIRED');
       }
+
+      logAudit({
+        req,
+        action: AUDIT_ACTIONS.FILE_DELETED,
+        resourceType: 'file',
+        resourceId: objectKey || null,
+        resourceName: objectKey || 'file',
+        status: 'SUCCESS',
+      });
 
       return ResponseFormatter.noContent(res, null, 'File deleted successfully');
     } catch (err) { next(err); }
